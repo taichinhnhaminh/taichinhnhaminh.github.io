@@ -1224,7 +1224,7 @@ function txRow(t, day) {
     debt_out: [debtName('Cho vay', 'Trả nợ'), '🤝', '−'], debt_in: [debtName('Thu nợ', 'Đi vay'), '🤝', '+'],
   }[t.type];
   const w = d.wallets.find((x) => x.id === t.walletId);
-  const sub = [day && dayName(t.date), t.type === 'income' && t.goalId ? (isGift(t) ? nameOf(d.goals, t.goalId) : `Vào tiết kiệm ${nameOf(d.goals, t.goalId)}`) : M.walletLabel(w), d.members.length > 1 && nameOf(d.members, t.memberId), ((p) => p && `Trả cho ${M.showPeriod(p)}${M.periodMonths(p) > 1 && !t.whole ? ', chia đều vào từng tháng' : ''}`)(M.coveredPeriod(d, t)), t.whole && `Phần của tháng này trong ${money(t.whole.amount)}`, t.gift && `Dịp ${giftOf(t)[2].toLowerCase()}`, t.note, t.image && '📎 bill'].filter(Boolean).join(' · ');
+  const sub = [day && dayName(t.date), t.type === 'income' && t.goalId ? (isGift(t) ? nameOf(d.goals, t.goalId) : `Vào tiết kiệm ${nameOf(d.goals, t.goalId)}`) : M.walletLabel(w), d.members.length > 1 && nameOf(d.members, t.memberId), ((p) => p && `Trả cho ${M.showPeriod(p)}${M.periodMonths(p) > 1 && !t.whole ? ', chia đều vào từng tháng' : ''}`)(M.coveredPeriod(d, t)), t.whole && `Phần của tháng này trong ${money(t.whole.amount)}`, isGift(t) && t.gift && `Dịp ${giftOf(t)[2].toLowerCase()}`, isGift(t) && sideOf(t)[0] && sideOf(t)[2], ((r) => r && [`Đi lại ${r.name}`, r.side && sideOf({ gift: '.' + r.side })[2].toLowerCase(), r.why].filter(Boolean).join(', '))(backOf(t)), t.note, t.image && '📎 bill'].filter(Boolean).join(' · ');
   return row({ icon, tint: cat ? tint(cat.id) : { transfer: '#2a62c9', goal_in: '#0b7a4b', goal_out: '#0b7a4b' }[t.type] ?? '#e0a100', title: title ?? 'Đã xóa', sub, value: sign + money(t.amount), color, a: act('tx', t.id) });
 }
 
@@ -1444,9 +1444,29 @@ function shotCat(kid) {
 const kidRows = (id, kind) => S.data.kids.filter((x) => x.kind === kind && x.kidId === id);
 /** Tiền mọi người cho con: gom vào một khoản riêng của từng con, không tính vào tiền chi tiêu và thu của gia đình. */
 const GIFTS = [['birth', '👶', 'Mới sinh'], ['tet', '🧧', 'Lễ tết'], ['sick', '🩹', 'Ốm đau'], ['bday', '🎂', 'Sinh nhật'], ['other', '🎁', 'Khác']];
-const giftOf = (t) => GIFTS.find((x) => x[0] === t.gift) ?? GIFTS[4];
+/** Mã dịp kèm bên cho, ví dụ "tet.noi". Khoản ghi trước khi có phần này thì chỉ có dịp. */
+const SIDES = [['noi', '🏡', 'Bên nội'], ['ngoai', '🏠', 'Bên ngoại'], ['khac', '🤝', 'Bạn bè, người khác'], ['', '❔', 'Chưa chọn bên']];
+const giftOf = (t) => GIFTS.find((x) => x[0] === t.gift?.split('.')[0]) ?? GIFTS[4];
+const sideOf = (t) => SIDES.find((x) => x[0] === (t.gift?.split('.')[1] ?? '')) ?? SIDES[3];
+/** Khoản chi nhà mình đi lại cho người đã cho con: gift = "back|bên|tên|dịp". */
+const backOf = (t) => { if (t.type !== 'expense' || !t.gift?.startsWith('back|')) return null; const [, side, name, ...why] = t.gift.split('|'); return { side, name, why: why.join('|') }; };
+const personKey = (side, name) => side + '|' + name.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase();
+/** Từng người: đã cho các con bao nhiêu, nhà mình đã đi lại bao nhiêu. Trùng tên mà khác bên thì vẫn là hai người. */
+function people() {
+  const all = new Map(); const get = (side, name) => { const key = personKey(side, name); if (!all.has(key)) all.set(key, { key, side, name: name.trim().replace(/\s+/g, ' '), got: [], back: [] }); return all.get(key); };
+  M.sortedTxs(S.data.txs).forEach((t) => { const r = backOf(t); if (r) get(r.side, r.name).back.push(t); else if (isGift(t)) get(sideOf(t)[0], t.note).got.push(t); });
+  const sum = (l) => l.reduce((x, t) => x + t.amount, 0);
+  return [...all.values()].map((p) => ({ ...p, gave: sum(p.got), paid: sum(p.back) })).sort((x, y) => y.gave - x.gave);
+}
+function givers() {
+  const all = people(); const wait = all.filter((p) => p.name && p.gave && !p.paid).length;
+  return (all.length ? none(`${wait ? `Còn ${wait} người nhà mình chưa đi lại.` : 'Những người đã ghi tên đều đã được đi lại.'} Bấm vào tên để xem từng lần và ghi đi lại.${babies().length > 1 ? ' Phần này gộp tiền cho tất cả các con.' : ''}`) : '')
+    + SIDES.map(([k, i, n]) => { const l = all.filter((p) => p.side === k); return l.length ? card(`${i} ${n}`, l.map((p) => row({ title: p.name || 'Chưa ghi tên', value: money(p.gave), ...(p.name ? { a: act('giver', p.key), sub: p.paid ? `Đã đi lại ${money(p.paid)}` : 'Chưa đi lại', subColor: p.paid ? 'var(--in)' : 'var(--warn)' } : { sub: 'Bấm từng lần bên dưới để ghi tên' }) })).join(''), `<b>${money(l.reduce((x, p) => x + p.gave, 0))}</b>`) : ''; }).join('');
+}
 const fundId = (kidId) => 'kidfund-' + kidId;
 const isGift = (t) => (t.type === 'income' || t.type === 'goal_in') && !!t.goalId?.startsWith('kidfund-');
+/** Khoản chi trong một năm qua chưa gắn với ai, khoản hiếu hỉ, quà, lễ tết đứng trước. */
+const paidBefore = () => { const from = M.addDays(M.today(), -366); const near = (t) => { const c = S.data.categories.find((x) => x.id === t.categoryId); return tagOf(c) === 'tet' || /hiếu|hỉ|quà|biếu|mừng|cưới/i.test(`${c?.name ?? ''} ${t.note}`.normalize('NFC')); }; const l = M.sortedTxs(S.data.txs.filter((t) => t.type === 'expense' && !t.gift && t.date >= from)); return [...l.filter(near), ...l.filter((t) => !near(t))].slice(0, 80); };
 const kidMoney = (kidId) => M.goalSaved(S.data, fundId(kidId));
 /** Bảo đảm sổ có khoản tiền của con và danh mục đi kèm. */
 function withFund(d, kid) {
@@ -1499,7 +1519,7 @@ const KID_TABS = {
     const by = GIFTS.map(([k, i, n]) => ({ i, n, v: got.filter((t) => giftOf(t)[0] === k).reduce((a, t) => a + t.amount, 0) })).filter((x) => x.v).sort((a, b) => b.v - a.v);
     return card(`Tiết kiệm của ${kid.name}`, `<span class="big2">${money(have)}</span>${all !== have ? none(`Được cho ${money(all)}, đã rút ${money(all - have)}`) : ''}<div class="wrap">${btn('Ghi tiền cho con', 'kidgift', kid.id)}${have > 0 ? btn('Rút về ví', 'move', 'goal_out:' + fundId(kid.id), 'soft') : ''}</div>`)
       + (by.length ? card('Theo dịp', by.map((x) => `<div class="row"><span class="ico" style="--c:#c2255c">${x.i}</span><div style="flex:1;min-width:0;display:grid;gap:6px"><div class="head"><b>${x.n}</b><span class="b" style="white-space:nowrap">${money(x.v)}<span class="small"> · ${Math.round((x.v / all) * 100)}%</span></span></div>${bar(x.v / all, '#c2255c')}</div></div>`).join('')) : '')
-      + (l.length ? card(l.length > 20 ? '20 lần gần nhất' : 'Từng lần', l.slice(0, 20).map((t) => txRow(t, true)).join('')) : '')
+      + givers() + (l.length ? card(l.length > 20 ? '20 lần gần nhất' : 'Từng lần', l.slice(0, 20).map((t) => txRow(t, true)).join('')) : '')
       + none('Ghi tiền mọi người cho lúc mới sinh, lễ tết, ốm đau. Tiền này để riêng cho con, không cộng vào tiền có thể chi tiêu và phần Thu của gia đình.');
   },
   med: (kid) => {
@@ -1859,7 +1879,7 @@ const inTet = (date, y) => date >= `${y - 1}-12-01` && date < `${y}-12-01`;
 const TET_CATS = [['expense', 'Lì xì, mừng tuổi', '🧧'], ['expense', 'Quà biếu lễ tết', '🎁'], ['expense', 'Sắm Tết, đồ cúng', '🌸'], ['expense', 'Về quê, đi chơi lễ tết', '🚗'], ['income', 'Thưởng Tết, được mừng', '🧧']];
 function tetHead(d, y, spent, before) {
   const now = M.today(); const tet = lunarOn('1/1', y); const n = M.daysBetween(now, tet); const plan = Number(d.settings.find((x) => x.id === 'tet.' + y)?.value) || 0; const left = plan - spent; const has = d.categories.some((c) => tagOf(c) === 'tet' && c.type === 'expense');
-  const kid = d.txs.filter((t) => isGift(t) && t.gift === 'tet' && inTet(t.date, y)).reduce((a, t) => a + t.amount, 0);
+  const kid = d.txs.filter((t) => isGift(t) && giftOf(t)[0] === 'tet' && inTet(t.date, y)).reduce((a, t) => a + t.amount, 0);
   return `<div class="head" style="justify-content:center;gap:16px"><button class="mon" aria-label="Năm trước" ${act('tetyear', -1)}>‹</button><h2 style="min-width:150px;text-align:center">Lễ tết ${y}</h2><button class="mon" aria-label="Năm sau" ${act('tetyear', 1)}>›</button></div>`
     + none(`Tính từ tháng 12/${y - 1} đến tháng 11/${y}. ${n > 0 ? `Còn ${n} ngày nữa đến Tết (${M.showDate(tet)}).` : `Mùng 1 Tết là ${M.showDate(tet)}.`}`)
     + (has ? '' : card('Bắt đầu', none('Tạo sẵn các danh mục: ' + TET_CATS.map((x) => x[1]).join('; ') + '. Tạo xong đổi tên hay xóa bớt đều được.') + btn('Tạo sẵn danh mục', 'tetcats')))
@@ -2074,6 +2094,7 @@ const FORMS = {
       if (F.type === 'expense' && hasPeriod() && forPeriod()) t.period = forPeriod();
       if (F.bankRef) t.bankRef = F.bankRef;
       if (o.image) t.image = o.image;
+      if (o.gift && F.type === 'expense') t.gift = o.gift;
       const g = invChoices() && F.inv && (need(F.inv !== '?', `Hãy chọn khoản đầu tư ở ô "${F.type === 'expense' ? 'Bỏ vốn vào' : 'Rút từ'}"`), find('goals', F.inv));
       if (g) {
         const into = F.type === 'expense'; const usd = M.isUsd(g);
@@ -2331,14 +2352,35 @@ const FORMS = {
     body: () => fMoney('amount', 'Số tiền đã trả', true) + fChips('walletId', 'Ví hoặc tài khoản', wallets()) + fMember() + fPeriod() + fDate('date', 'Ngày trả'),
     save: () => { need(F.amount, 'Chưa nhập số tiền'); need(F.date, 'Chưa chọn ngày'); update((d) => M.putTx(d, { id: M.newId(), type: 'expense', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, categoryId: F.old.categoryId, note: `${F.old.name}, kỳ ${M.showDate(F.due)}`, billId: F.old.id, billDue: F.due, ...(hasPeriod() && forPeriod() && { period: forPeriod() }) })); },
   },
+  giver: {
+    title: () => F.p.name,
+    body: () => { const p = F.p; const line = (t, title, extra = '') => `<div class="row"><span class="t">${esc(title)}<br><span class="small">${M.showDate(t.date)}</span>${extra}</span><span class="v">${money(t.amount)}</span></div>`;
+      return none(sideOf({ gift: '.' + p.side })[2]) + `<div class="b">Đã cho con ${money(p.gave)}</div>${p.got.map((t) => line(t, giftOf(t)[2] + (babies().length > 1 ? `, ${nameOf(S.data.goals, t.goalId).replace('Tiền của ', '')}` : ''))).join('') || none('Chưa có lần nào.')}`
+        + `<div class="b">Nhà mình đã đi lại ${money(p.paid)}</div>${p.back.map((t) => line(t, backOf(t).why || 'Đi lại', `<br>${link('Bỏ khỏi đây', 'unback', t.id)}`)).join('') || none('Chưa đi lại lần nào.')}`; },
+    foot: () => btn('Ghi đi lại', 'giveback', F.p.key),
+  },
+  giveback: {
+    title: () => `Đi lại ${F.p.name}`,
+    body: () => none(`${sideOf({ gift: '.' + F.p.side })[2]} · Đã cho con ${money(F.p.gave)}${F.p.paid ? ` · Đã đi lại ${money(F.p.paid)}` : ''}`) + fText('why', 'Nhân dịp gì (không bắt buộc)', 'Mừng tuổi cháu, cưới con')
+      + fChips('from', 'Khoản này', [['', 'Ghi khoản chi mới'], ['1', 'Đã ghi chi trước đó']])
+      + (F.from ? ((l) => (l.length ? `<label>Chọn khoản chi đã ghi<select data-f="tx"><option value="">Bấm để chọn</option>${l.map((t) => `<option value="${esc(t.id)}" ${F.tx === t.id ? 'selected' : ''}>${esc([M.showDate(t.date), money(t.amount), nameOf(S.data.categories, t.categoryId), t.note].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>${none('Không trừ ví thêm lần nữa.')}` : none('Chưa có khoản chi nào trong một năm qua để chọn.')))(paidBefore())
+        : fMoney('amount', 'Số tiền', true) + `<label>Danh mục<select data-f="categoryId">${S.data.categories.filter((c) => c.type === 'expense').map((c) => `<option value="${esc(c.id)}" ${F.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` + fChips('walletId', 'Trả từ ví', wallets()) + fMember() + fDate('date', 'Ngày')),
+    save: () => {
+      const clean = (x) => x.replace(/\|/g, '/').trim(); const gift = ['back', F.p.side, clean(F.p.name), clean(F.why)].join('|');
+      if (F.from) { need(F.tx, 'Hãy chọn khoản chi đã ghi'); const id = F.tx; update((d) => ({ ...d, txs: d.txs.map((t) => (t.id === id ? { ...t, gift } : t)) })); }
+      else { need(F.amount, 'Chưa nhập số tiền'); need(F.date, 'Chưa chọn ngày'); need(F.categoryId, 'Hãy chọn danh mục');
+        const t = { id: M.newId(), type: 'expense', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, categoryId: F.categoryId, note: '', gift }; update((d) => M.putTx(d, t)); }
+      toast(`Đã ghi đi lại ${F.p.name}`);
+    },
+  },
   kidgift: {
     title: () => (F.id ? 'Sửa tiền cho con' : 'Ghi tiền cho con'),
-    body: () => (babies().length > 1 ? fChips('kid', 'Cho con nào', babies().map((x) => [x.id, x.name])) : '') + fMoney('amount', 'Số tiền', true) + fChips('gift', 'Dịp', GIFTS.map(([k, i, n]) => [k, `${i} ${n}`])) + fText('note', 'Ai cho (không bắt buộc)', 'Ông bà nội')
+    body: () => (babies().length > 1 ? fChips('kid', 'Cho con nào', babies().map((x) => [x.id, x.name])) : '') + fMoney('amount', 'Số tiền', true) + fChips('gift', 'Dịp', GIFTS.map(([k, i, n]) => [k, `${i} ${n}`])) + fChips('side', 'Bên nào', SIDES.slice(0, 3).map(([k, i, n]) => [k, n])) + fText('note', 'Ai cho (không bắt buộc)', 'Bác Hoa')
       + fChips('from', 'Tiền này', [['', 'Mới được cho, để riêng'], ['1', 'Đang nằm trong ví']]) + (F.from ? fChips('walletId', 'Lấy từ ví', wallets(true)) + none('Ví này sẽ trừ đi, vì tiền chuyển sang phần của con.') : none('Không cộng vào ví nào. Nếu trước đây đã ghi khoản này là tiền thu vào ví thì chọn "Đang nằm trong ví".')) + fMember() + fDate('date', 'Ngày')
       + (F.id ? btn('Xóa khoản này', 'deltx', F.id, 'bad') : ''),
     save: () => {
-      const kid = find('kids', F.kid); need(kid, 'Hãy chọn con'); need(F.amount, 'Chưa nhập số tiền'); need(F.gift, 'Hãy chọn dịp'); need(F.date, 'Chưa chọn ngày');
-      const t = { id: F.id || M.newId(), type: F.from ? 'goal_in' : 'income', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, note: F.note.trim(), goalId: fundId(kid.id), gift: F.gift, ...(!F.from && { categoryId: M.KID_GIFT }) };
+      const kid = find('kids', F.kid); need(kid, 'Hãy chọn con'); need(F.amount, 'Chưa nhập số tiền'); need(F.gift, 'Hãy chọn dịp'); need(F.side || F.id, 'Hãy chọn bên nội, bên ngoại hay người khác'); need(F.date, 'Chưa chọn ngày');
+      const t = { id: F.id || M.newId(), type: F.from ? 'goal_in' : 'income', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, note: F.note.trim(), goalId: fundId(kid.id), gift: F.gift + (F.side ? '.' + F.side : ''), ...(!F.from && { categoryId: M.KID_GIFT }) };
       const change = (d) => M.putTx(withFund(d, kid), t); const next = change(S.data);
       need([F.old?.goalId, t.goalId].every((id) => !id || M.goalSaved(next, id) >= 0), 'Tiền của con đã rút bớt nên không đủ nếu sửa như vậy. Hãy xóa lần rút trước.');
       update(change); toast(`Đã cộng vào tiết kiệm của ${kid.name}`);
@@ -2539,10 +2581,13 @@ const ACT = {
     const x = v ? shotList(kidNow()).find((y) => (v.startsWith('id:') ? y.r?.id === v.slice(3) : y.key === v)) : undefined; const r = x?.r; const now = M.today();
     open('shot', { std: x?.key ?? '', old: r, name: x?.name ?? '', auto: x?.auto, st: r?.done ? (r.done === '-' ? '-' : '1') : x && x.due <= now ? '1' : '', done: realDate(r?.done) ? r.done : r?.done === 'x' ? '' : now, date: x?.due ?? now, note: r?.note ?? '', cost: shotCost(r), categoryId: shotTx(r)?.categoryId ?? shotCat(kidNow()), payFrom: shotTx(r)?.walletId ?? (r?.done && r.done !== '-' && r.cost ? '' : lastWallet()) });
   },
+  giver: (key) => { const p = people().find((x) => x.key === key); if (p) open('giver', { p }); },
+  giveback: (key) => { const p = people().find((x) => x.key === key); const l = S.data.categories.filter((c) => c.type === 'expense'); const c = l.find((x) => /hiếu|hỉ|biếu/i.test(x.name.normalize('NFC'))) ?? l.find((x) => x.id === 'c-gift') ?? l[0]; open('giveback', { p, amount: 0, why: '', from: '', tx: '', categoryId: c?.id }); },
+  unback: (id) => { const key = F.p.key; if (!confirm('Bỏ khoản này khỏi phần đi lại? Khoản chi vẫn giữ trong sổ.')) return; close(); update((d) => ({ ...d, txs: d.txs.map((t) => { if (t.id !== id) return t; const { gift, ...rest } = t; return rest; }) })); ACT.giver(key); },
   kidgift: (id) => {
     const kid = find('kids', id) ?? kidNow(); if (!kid) return toast('Hãy thêm con ở Kế hoạch > Con yêu trước');
     const tet = lunarOn('1/1', Number(M.today().slice(0, 4))); const n = M.daysBetween(tet, M.today());
-    open('kidgift', { kid: kid.id, amount: F?.kind === 'tx' && !F.id ? F.amount : 0, ...(F?.kind === 'tx' && !F.id && { date: F.date, note: F.note }), gift: n >= -7 && n <= 30 ? 'tet' : '', from: '' });
+    open('kidgift', { kid: kid.id, amount: F?.kind === 'tx' && !F.id ? F.amount : 0, ...(F?.kind === 'tx' && !F.id && { date: F.date, note: F.note }), gift: n >= -7 && n <= 30 ? 'tet' : '', side: '', from: '' });
   },
   combo: (k) => { const { key, ...b } = kidNow(); if ((key ?? '') !== k) putKid([{ ...b, ...(k && { key: k }) }], `${b.name}: chọn ${k ? '6' : '5'} trong 1`); },
   shotmany: () => open('shotmany', { st: '', pick: [] }),
@@ -2577,7 +2622,7 @@ const ACT = {
   attach: () => { if (!F.amount) return ACT.bill(); F.attach = true; $('file').click(); },
   unattach: () => { F.image = undefined; F.att = false; drawForm(); },
   manual: () => open('tx', { type: 'expense', amount: 0, image: F.image }),
-  tx: (id) => { const t = find('txs', id); if (F) return; if (isGift(t) && babies().some((x) => fundId(x.id) === t.goalId)) return open('kidgift', { ...t, id, old: t, kid: t.goalId.slice(8), gift: giftOf(t)[0], from: t.type === 'goal_in' ? '1' : '' }); open(['expense', 'income', 'transfer'].includes(t.type) ? 'tx' : 'view', { ...t, image: undefined, old: t }); },
+  tx: (id) => { const t = find('txs', id); if (F) return; if (isGift(t) && babies().some((x) => fundId(x.id) === t.goalId)) return open('kidgift', { ...t, id, old: t, kid: t.goalId.slice(8), gift: giftOf(t)[0], side: sideOf(t)[0], from: t.type === 'goal_in' ? '1' : '' }); open(['expense', 'income', 'transfer'].includes(t.type) ? 'tx' : 'view', { ...t, image: undefined, old: t }); },
   family: () => open('family', { name: family() }),
   theme: (v) => update((d) => ({ ...d, settings: [...d.settings.filter((x) => x.id !== 'theme'), ...(v ? [{ id: 'theme', value: v }] : [])] })),
   budget: (id) => open('budget', { id, limit: S.data.budgets[id] ?? 0 }),
