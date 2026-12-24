@@ -1139,7 +1139,7 @@ function newsPage() {
   const list = [...d.logs].reverse().slice(0, 100); const days = [...new Set(list.map((x) => x.at.slice(0, 10)))];
   const who = d.members.length > 1 ? `<div class="wrap">${d.members.map((m) => `<button class="chip ${m.id === me() ? 'on' : ''}" aria-pressed="${m.id === me()}" ${act('me', m.id)}>${esc(m.name)}</button>`).join('')}</div>${me() ? '' : none('Chọn tên của bạn để người nhà biết ai vừa ghi.')}` : none('Sổ mới có một thành viên. Hãy thêm tên từng người để biết ai vừa ghi.') + btn('Thêm thành viên', 'item', 'members:', 'soft');
   const answers = MULTI ? newReplies() : [];
-  return (answers.length ? card('', row({ icon: '💬', title: answers.length > 1 ? `${answers.length} góp ý đã được trả lời` : 'Góp ý đã được trả lời', sub: answers[0].reply.length > 80 ? answers[0].reply.slice(0, 80) + '…' : answers[0].reply, value: '›', a: act('more', 'ideas') })) : '') + (S.perm ? card('', none(`Bạn đang dùng tên ${nameOf(d.members, me())}.${S.perm.hide.length ? ' Bạn chỉ thấy thông báo của mình vì có mục đang ẩn.' : ''}`)) : card('Máy này của ai?', who)) + (days.map((day) => card(realDate(day) ? dayName(day) : day, list.filter((x) => x.at.startsWith(day)).map((x) => `<div class="note ${l.fresh.has(x.id) ? 'new' : ''}"><div class="head"><b><span class="whoimg">${face(S.data.members.find((m) => m.id === x.who))}</span>${esc(whoName(x))}</b><span class="small">${esc(x.at.slice(11))}</span></div><div>${esc(x.text)}</div></div>`).join(''))).join('') || card('', emptyBox('Chưa có thông báo nào. Khi người nhà ghi, sửa hoặc xóa gì trong sổ, bạn sẽ thấy ở đây.')));
+  return (MULTI ? pushCard() : '') + (answers.length ? card('', row({ icon: '💬', title: answers.length > 1 ? `${answers.length} góp ý đã được trả lời` : 'Góp ý đã được trả lời', sub: answers[0].reply.length > 80 ? answers[0].reply.slice(0, 80) + '…' : answers[0].reply, value: '›', a: act('more', 'ideas') })) : '') + (S.perm ? card('', none(`Bạn đang dùng tên ${nameOf(d.members, me())}.${S.perm.hide.length ? ' Bạn chỉ thấy thông báo của mình vì có mục đang ẩn.' : ''}`)) : card('Máy này của ai?', who)) + (days.map((day) => card(realDate(day) ? dayName(day) : day, list.filter((x) => x.at.startsWith(day)).map((x) => `<div class="note ${l.fresh.has(x.id) ? 'new' : ''}"><div class="head"><b><span class="whoimg">${face(S.data.members.find((m) => m.id === x.who))}</span>${esc(whoName(x))}</b><span class="small">${esc(x.at.slice(11))}</span></div><div>${esc(x.text)}</div></div>`).join(''))).join('') || card('', emptyBox('Chưa có thông báo nào. Khi người nhà ghi, sửa hoặc xóa gì trong sổ, bạn sẽ thấy ở đây.')));
 }
 
 // ---------- Tỷ giá USD ----------
@@ -2880,7 +2880,7 @@ document.addEventListener('submit', (e) => {
 
 // ---------- Mã PIN: khi nhà đã bật phân quyền thì chọn tên và nhập mã, thay cho "Bạn là ai" ----------
 /** Bỏ sổ đang giữ trên máy, để người dùng sau không thấy phần của người trước. */
-function forget() { tasks.length = 0; keepTasks(); S.failed = ''; S.data = null; S.perm = null; AUTH.perms = null; close(); version += 1; try { localStorage.removeItem(bookKey(AUTH.id)); } catch { /* máy chặn lưu */ } }
+function forget() { tasks.length = 0; keepTasks(); S.failed = ''; S.data = null; S.perm = null; AUTH.perms = null; close(); ASKED.at = 0; PUSH.on = false; version += 1; try { localStorage.removeItem(bookKey(AUTH.id)); } catch { /* máy chặn lưu */ } }
 async function showWho() {
   if (AUTH.out) return;
   AUTH.out = true; const w = AUTH.who = { list: null, pick: '', error: '' }; close(); drawWho(); try { localStorage.removeItem(bookKey(AUTH.id)); } catch { /* máy chặn lưu */ }
@@ -3008,6 +3008,34 @@ function inviteRows() {
   return i.wait ? none('Đang lấy mã mời…') : !i.code ? none('Người quản lý app đang ngừng nhận gia đình mới.')
     : row({ icon: '💌', tint: '#e64980', title: i.code, sub: 'Mã mời gia đình khác' }) + btn('Chép lời mời để gửi', 'copyinvite', undefined, 'soft') + none('Nhà được mời có sổ riêng, không xem được sổ của nhà bạn. Người trong nhà thì không cần mã này, chỉ cần tên đăng nhập và mật khẩu.');
 }
+// ---------- Thông báo ra màn hình điện thoại, chạy cả khi app đang đóng (chỉ bản đặt ở GitHub Pages) ----------
+const PUSH = { on: false, busy: false, sent: '' };
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && 'caches' in window;
+const swReady = () => Promise.race([navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready), new Promise((_, no) => setTimeout(() => no(new Error('trình duyệt không trả lời, hãy đóng app rồi thử lại')), 20000))]);
+/** Gửi địa chỉ nhận thông báo của máy này lên Google, và cất mã riêng để sw.js hỏi nội dung. */
+async function sendPush(sub) {
+  const token = AUTH.token;
+  const key = await call('pushOn', sub.endpoint, location.origin, me(), local().dev);
+  if (AUTH.token !== token) return;
+  await (await caches.open('sothuchi-bao')).put('/khoa', new Response(key));
+  PUSH.on = true; PUSH.sent = token + me();
+}
+/** Mở app thì đăng ký lại, vì đăng nhập lại hoặc đổi người dùng làm mã cũ hết hiệu lực. */
+async function keepPush() {
+  if (typeof SERVER !== 'string' || !canPush() || PUSH.busy || PUSH.sent === AUTH.token + me() || Notification.permission !== 'granted') return;
+  PUSH.busy = true;
+  try { const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (sub) { await sendPush(sub); if (S.tab === 'news' && !F && !AUTH.out) render(); } } catch { /* lần mở sau thử lại */ } finally { PUSH.busy = false; }
+}
+function pushCard() {
+  if (typeof SERVER !== 'string') return '';
+  const ios = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const body = PUSH.on ? none('Đang bật trên máy này. Người nhà ghi, sửa hay xóa gì thì điện thoại sẽ báo, kể cả khi không mở app.') + btn('Tắt trên máy này', 'pushoff', undefined, 'soft')
+    : ios && !standalone() ? none('Trên iPhone, hãy đưa app ra màn hình chính rồi mở từ biểu tượng đó, sau đó vào lại đây để bật.') + btn('Xem cách đưa ra màn hình', 'more', 'screen', 'soft')
+      : !canPush() ? none(ios ? 'iPhone cần iOS 16.4 trở lên. Hãy cập nhật trong Cài đặt của iPhone.' : 'Trình duyệt này chưa hỗ trợ. Hãy mở app bằng Chrome.')
+        : Notification.permission === 'denied' ? none(`Điện thoại đang chặn thông báo của app. Hãy vào Cài đặt của ${ios ? 'iPhone > Thông báo > Tài chính' : 'điện thoại > Ứng dụng > Tài chính (hoặc Chrome) > Thông báo'} và cho phép, rồi mở lại app.`)
+          : none('Người nhà ghi, sửa hay xóa gì thì điện thoại này sẽ báo, kể cả khi không mở app.') + btn(PUSH.busy ? 'Đang bật…' : 'Bật thông báo', 'pushon');
+  return card('Báo ra màn hình điện thoại', body);
+}
 // ---------- Góp ý gửi người quản lý app ----------
 const IDEAS = [['Muốn thêm', '💡'], ['Báo lỗi', '🐞'], ['Khó dùng', '🤔'], ['Khác', '💬']];
 const oldCode = (e) => (errText(e).includes('Không có chức năng') ? 'Mục góp ý chưa mở. Người quản lý cần cập nhật app.' : serverText(e));
@@ -3020,6 +3048,7 @@ const ASKED = { token: '', at: 0 };
 async function checkReplies() {
   if (document.hidden || !AUTH.token || AUTH.out || !S.data || S.ask || reading() || (ASKED.token === AUTH.token && Date.now() - ASKED.at < 600e3)) return;
   const token = AUTH.token; Object.assign(ASKED, { token, at: Date.now() }); let l;
+  keepPush();
   try { l = JSON.parse(await call('ideas')); } catch { return; } // mất mạng hoặc Code.gs bản cũ thì lần sau hỏi lại
   if (AUTH.token !== token || AUTH.out || !S.data) return;
   const had = new Set(newReplies().map(replyKey)); AUTH.ideas = l;
@@ -3070,6 +3099,27 @@ Object.assign(ACT, {
     const x = document.createElement('textarea'); x.value = inviteText(); x.readOnly = true; x.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(x); x.select(); x.setSelectionRange(0, x.value.length);
     let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; } x.remove();
     if (ok) toast('Đã chép lời mời, hãy dán vào tin nhắn'); else open('invitetext'); // máy không cho chép thì hiện chữ để tự chọn
+  },
+  pushon: async () => {
+    if (PUSH.busy) return;
+    PUSH.busy = true;
+    try {
+      const ok = await Notification.requestPermission(); // phải gọi ngay khi bấm, iPhone mới cho hỏi
+      if (ok !== 'granted') return;
+      render();
+      const reg = await swReady(); const pub = await call('pushKey');
+      const raw = Uint8Array.from(atob(pub.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) !== String(raw)) { await sub.unsubscribe(); sub = null; }
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+      await sendPush(sub);
+      reg.showNotification('Đã bật thông báo', { body: 'Người nhà ghi sổ thì điện thoại sẽ báo như thế này.', icon: 'icon-180.png', tag: 'bat' });
+    } catch (e) { toast('Chưa bật được: ' + (/Không có chức năng/.test(errText(e)) ? 'người quản lý app cần cập nhật Code' : serverText(e))); } finally { PUSH.busy = false; if (S.data && !AUTH.out) render(); }
+  },
+  pushoff: async () => {
+    if (PUSH.busy) return;
+    PUSH.busy = true;
+    try { await call('pushOff'); const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); await sub?.unsubscribe(); await caches.delete('sothuchi-bao'); PUSH.on = false; PUSH.sent = ''; toast('Đã tắt thông báo trên máy này'); } catch (e) { toast(serverText(e)); } finally { PUSH.busy = false; if (S.data && !AUTH.out) render(); }
   },
   whopick: (id) => { AUTH.who.pick = id; drawWho(); $('pin1')?.focus(); },
   guideskip: () => { AUTH.guide = false; try { localStorage.setItem('sothuchi-huongdan', '1'); } catch { /* máy chặn lưu */ } drawLogin(); },
