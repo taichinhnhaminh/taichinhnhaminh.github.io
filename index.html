@@ -148,6 +148,8 @@ nav .plus{flex:none;width:58px;height:54px;min-height:54px;margin:0 8px;border-r
 .cols{display:flex;height:150px;border-bottom:2px solid var(--line)}.cols button{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:2px}.cols i{width:16px;border-radius:5px 5px 0 0}
 .mon{width:44px;height:44px;border-radius:14px;background:#fff;text-align:center;font-size:24px}
 .kidnum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.kidnum div{background:#ffffff26;border-radius:14px;padding:8px 4px;font-size:13.5px;font-weight:700}.kidnum b{display:block;font-size:24px;font-weight:900;line-height:1.15}
+.gside{width:100%;display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 14px;border-radius:18px;background:var(--c);color:#fff;text-align:left}.gside .i{width:44px;height:44px;border-radius:14px;background:#fff;display:grid;place-items:center;font-size:24px;flex:none}.gside .t{flex:1;min-width:0;font-weight:800}.gside .t small{display:block;font-size:14px;font-weight:600}.gside .v{font-weight:800;white-space:nowrap}
+.gsided{display:grid;gap:14px}.gsided .card{border-left:6px solid var(--c);background:color-mix(in srgb,var(--c) 7%,#fff)}.gsided .card h2{color:var(--c)}
 .kidtabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:var(--track)}.kidtabs button{min-height:44px;border-radius:12px;font-weight:800;font-size:15px;text-align:center}@media(max-width:480px){.kidtabs button{font-size:12.5px;padding:4px 0;line-height:1.3;word-spacing:100vw}}.times{display:grid;grid-template-columns:1fr 1fr;gap:10px}.kidtabs .on{background:#fff;box-shadow:var(--shade);color:var(--deep)}
 .week{display:flex;gap:6px}.week i{flex:1;max-width:44px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--track);font-style:normal;font-size:13px;font-weight:800;color:var(--muted)}.week .ok{background:#0b7a45;color:#fff}
 .grow{width:100%;max-width:460px;margin:auto;display:block}.grow text{font:800 12px Nunito,system-ui,sans-serif;fill:var(--ink)}.grow .d{font-size:10.5px;font-weight:600;fill:var(--muted)}
@@ -1445,7 +1447,7 @@ const kidRows = (id, kind) => S.data.kids.filter((x) => x.kind === kind && x.kid
 /** Tiền mọi người cho con: gom vào một khoản riêng của từng con, không tính vào tiền chi tiêu và thu của gia đình. */
 const GIFTS = [['birth', '👶', 'Mới sinh'], ['tet', '🧧', 'Lễ tết'], ['sick', '🩹', 'Ốm đau'], ['bday', '🎂', 'Sinh nhật'], ['other', '🎁', 'Khác']];
 /** Mã dịp kèm bên cho, ví dụ "tet.noi". Khoản ghi trước khi có phần này thì chỉ có dịp. */
-const SIDES = [['noi', '🏡', 'Bên nội'], ['ngoai', '🏠', 'Bên ngoại'], ['khac', '🤝', 'Bạn bè, người khác'], ['', '❔', 'Chưa chọn bên']];
+const SIDES = [['noi', '🏡', 'Bên nội', '#1f56c9'], ['ngoai', '🏠', 'Bên ngoại', '#c2255c'], ['khac', '🤝', 'Bạn bè, người khác', '#0b7a3e'], ['', '❔', 'Chưa chọn bên', '#5b6475']];
 const giftOf = (t) => GIFTS.find((x) => x[0] === t.gift?.split('.')[0]) ?? GIFTS[4];
 const sideOf = (t) => SIDES.find((x) => x[0] === (t.gift?.split('.')[1] ?? '')) ?? SIDES[3];
 /** Khoản chi nhà mình đi lại cho người đã cho con: gift = "back|bên|tên|dịp". */
@@ -1458,15 +1460,26 @@ function people() {
   const sum = (l) => l.reduce((x, t) => x + t.amount, 0);
   return [...all.values()].map((p) => ({ ...p, gave: sum(p.got), paid: sum(p.back) })).sort((x, y) => y.gave - x.gave);
 }
+/** Trang ngoài chỉ có tổng của từng bên, bấm vào mới hiện từng người. */
 function givers() {
-  const all = people(); const wait = all.filter((p) => p.name && p.gave && !p.paid).length;
-  return (all.length ? none(`${wait ? `Còn ${wait} người nhà mình chưa đi lại.` : 'Những người đã ghi tên đều đã được đi lại.'} Bấm vào tên để xem từng lần và ghi đi lại.${babies().length > 1 ? ' Phần này gộp tiền cho tất cả các con.' : ''}`) : '')
-    + SIDES.map(([k, i, n]) => { const l = all.filter((p) => p.side === k); return l.length ? card(`${i} ${n}`, l.map((p) => row({ title: p.name || 'Chưa ghi tên', value: money(p.gave), ...(p.name ? { a: act('giver', p.key), sub: p.paid ? `Đã đi lại ${money(p.paid)}` : 'Chưa đi lại', subColor: p.paid ? 'var(--in)' : 'var(--warn)' } : { sub: 'Bấm từng lần bên dưới để ghi tên' }) })).join(''), `<b>${money(l.reduce((x, p) => x + p.gave, 0))}</b>`) : ''; }).join('');
+  const all = people(); if (!all.length) return '';
+  return card('Theo bên', SIDES.map(([k, i, n, c]) => { const l = all.filter((p) => p.side === k); if (!l.length) return ''; const named = l.filter((p) => p.name); const wait = named.filter((p) => p.gave && !p.paid).length;
+    const sub = k ? [named.length && `${named.length} người`, wait ? `${wait} chưa đi lại` : named.length && 'đã đi lại hết', named.length < l.length && 'có khoản chưa ghi tên'].filter(Boolean).join(' · ') : 'Bấm để chọn lại bên';
+    return `<button class="gside" style="--c:${c}" ${act('giftside', k)}><span class="i">${i}</span><span class="t">${n}<small>${sub}</small></span><span class="v">${money(l.reduce((x, p) => x + p.gave, 0))} ›</span></button>`; }).join('') + (babies().length > 1 ? none('Gộp tiền cho tất cả các con.') : ''));
 }
+/** Sửa bên hoặc tên của lần cho cuối cùng thì các khoản đã đi lại người đó cũng chuyển theo. */
+function moveBack(d, old, t) {
+  if (!old) return d; const from = personKey(sideOf(old)[0], old.note); const name = t.note.replace(/\|/g, '/');
+  if (!old.note.trim() || !name || from === personKey(sideOf(t)[0], t.note) || d.txs.some((x) => isGift(x) && personKey(sideOf(x)[0], x.note) === from)) return d;
+  return { ...d, txs: d.txs.map((x) => { const r = backOf(x); return r && personKey(r.side, r.name) === from ? { ...x, gift: ['back', sideOf(t)[0], name, r.why].join('|') } : x; }) };
+}
+const giftLine = (t, title, extra = '', a = '') => `<${a ? 'button' : 'div'} class="row" ${a}><span class="t">${esc(title)}<br><span class="small">${M.showDate(t.date)}</span>${extra}</span><span class="v">${money(t.amount)}${a ? ' ›' : ''}</span></${a ? 'button' : 'div'}>`;
+/** Bấm vào một lần cho thì mở lại khoản đã ghi để sửa. */
+const gotLines = (p) => p.got.map((t) => giftLine(t, giftOf(t)[2] + (babies().length > 1 ? `, ${nameOf(S.data.goals, t.goalId).replace('Tiền của ', '')}` : ''), sideOf(t)[0] && t.note.trim() ? '' : `<br><span class="small" style="color:var(--pri);font-weight:800">${sideOf(t)[0] ? 'Bấm để ghi tên' : 'Bấm để chọn bên'}</span>`, act('regift', t.id))).join('');
 const fundId = (kidId) => 'kidfund-' + kidId;
 const isGift = (t) => (t.type === 'income' || t.type === 'goal_in') && !!t.goalId?.startsWith('kidfund-');
 /** Khoản chi trong một năm qua chưa gắn với ai, khoản hiếu hỉ, quà, lễ tết đứng trước. */
-const paidBefore = () => { const from = M.addDays(M.today(), -366); const near = (t) => { const c = S.data.categories.find((x) => x.id === t.categoryId); return tagOf(c) === 'tet' || /hiếu|hỉ|quà|biếu|mừng|cưới/i.test(`${c?.name ?? ''} ${t.note}`.normalize('NFC')); }; const l = M.sortedTxs(S.data.txs.filter((t) => t.type === 'expense' && !t.gift && t.date >= from)); return [...l.filter(near), ...l.filter((t) => !near(t))].slice(0, 80); };
+const paidBefore = () => { const from = M.addDays(M.today(), -366); const near = (t) => { const c = S.data.categories.find((x) => x.id === t.categoryId); return tagOf(c) === 'tet' || /hiếu|hỉ|quà|biếu|mừng|cưới/i.test(`${c?.name ?? ''} ${t.note}`.normalize('NFC')); }; const l = M.sortedTxs(S.data.txs.filter((t) => t.type === 'expense' && !t.gift && t.date >= from)); return [...l.filter(near), ...l.filter((t) => !near(t))]; };
 const kidMoney = (kidId) => M.goalSaved(S.data, fundId(kidId));
 /** Bảo đảm sổ có khoản tiền của con và danh mục đi kèm. */
 function withFund(d, kid) {
@@ -1519,7 +1532,7 @@ const KID_TABS = {
     const by = GIFTS.map(([k, i, n]) => ({ i, n, v: got.filter((t) => giftOf(t)[0] === k).reduce((a, t) => a + t.amount, 0) })).filter((x) => x.v).sort((a, b) => b.v - a.v);
     return card(`Tiết kiệm của ${kid.name}`, `<span class="big2">${money(have)}</span>${all !== have ? none(`Được cho ${money(all)}, đã rút ${money(all - have)}`) : ''}<div class="wrap">${btn('Ghi tiền cho con', 'kidgift', kid.id)}${have > 0 ? btn('Rút về ví', 'move', 'goal_out:' + fundId(kid.id), 'soft') : ''}</div>`)
       + (by.length ? card('Theo dịp', by.map((x) => `<div class="row"><span class="ico" style="--c:#c2255c">${x.i}</span><div style="flex:1;min-width:0;display:grid;gap:6px"><div class="head"><b>${x.n}</b><span class="b" style="white-space:nowrap">${money(x.v)}<span class="small"> · ${Math.round((x.v / all) * 100)}%</span></span></div>${bar(x.v / all, '#c2255c')}</div></div>`).join('')) : '')
-      + givers() + (l.length ? card(l.length > 20 ? '20 lần gần nhất' : 'Từng lần', l.slice(0, 20).map((t) => txRow(t, true)).join('')) : '')
+      + givers() + (l.length ? card(`Từng lần (${l.length})`, l.map((t) => txRow(t, true)).join('')) : '')
       + none('Ghi tiền mọi người cho lúc mới sinh, lễ tết, ốm đau. Tiền này để riêng cho con, không cộng vào tiền có thể chi tiêu và phần Thu của gia đình.');
   },
   med: (kid) => {
@@ -1898,7 +1911,7 @@ function tagPage(tag) {
     <section class="card blue"><div><span class="small">${!l.length ? 'Chưa có khoản nào' : inv || tet ? (gain < 0 ? 'Chi nhiều hơn thu' : gain ? 'Thu nhiều hơn chi' : 'Thu bằng chi') : gain > 0 ? 'Lãi kinh doanh' : gain < 0 ? 'Lỗ kinh doanh' : 'Hòa vốn'}</span><div class="n">${money(Math.abs(gain))}</div></div><div class="head"><span>Thu <b>${money(total.income)}</b></span><span style="text-align:right">Chi phí <b>${money(total.expense)}</b></span></div>${total.income ? bar(total.expense / total.income, gain < 0 ? '#ffb59a' : 'var(--sun)') + `<div class="small">Chi phí bằng ${Math.round((total.expense / total.income) * 100)}% tiền thu</div>` : ''}</section>
     <div class="two">${btn('Ghi chi phí', 'addbiz', 'expense:' + tag, 'soft')}${btn('Ghi khoản thu', 'addbiz', 'income:' + tag, 'soft')}</div>
     ${part('expense', `Chi phí ${low}`)}${part('income', `Thu ${low}`)}
-    ${l.length ? card(l.length > 10 ? '10 giao dịch gần nhất' : 'Giao dịch', l.slice(0, 10).map((x) => txRow(x, true)).join('')) : ''}
+    ${l.length ? card(`Giao dịch (${l.length})`, l.map((x) => txRow(x, true)).join('')) : ''}
     ${none(`${inv ? 'Phần này không cộng vào giá trị và lãi lỗ của các khoản đầu tư ở trên. Khi ghi thu chi, nếu chọn một khoản đầu tư thì số tiền cộng vào vốn hoặc rút ra ở khoản đó, không nằm ở đây. ' : ''}Các khoản này vẫn nằm trong tổng thu chi của gia đình. Muốn tính thêm danh mục nào, vào Cài đặt > Danh mục, bấm danh mục đó và tích "Tính vào ${TAGS[tag]}".`)}${btn('Mở Danh mục', 'more', 'categories', 'soft')}`;
 }
 
@@ -2352,12 +2365,12 @@ const FORMS = {
     body: () => fMoney('amount', 'Số tiền đã trả', true) + fChips('walletId', 'Ví hoặc tài khoản', wallets()) + fMember() + fPeriod() + fDate('date', 'Ngày trả'),
     save: () => { need(F.amount, 'Chưa nhập số tiền'); need(F.date, 'Chưa chọn ngày'); update((d) => M.putTx(d, { id: M.newId(), type: 'expense', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, categoryId: F.old.categoryId, note: `${F.old.name}, kỳ ${M.showDate(F.due)}`, billId: F.old.id, billDue: F.due, ...(hasPeriod() && forPeriod() && { period: forPeriod() }) })); },
   },
-  giver: {
-    title: () => F.p.name,
-    body: () => { const p = F.p; const line = (t, title, extra = '') => `<div class="row"><span class="t">${esc(title)}<br><span class="small">${M.showDate(t.date)}</span>${extra}</span><span class="v">${money(t.amount)}</span></div>`;
-      return none(sideOf({ gift: '.' + p.side })[2]) + `<div class="b">Đã cho con ${money(p.gave)}</div>${p.got.map((t) => line(t, giftOf(t)[2] + (babies().length > 1 ? `, ${nameOf(S.data.goals, t.goalId).replace('Tiền của ', '')}` : ''))).join('') || none('Chưa có lần nào.')}`
-        + `<div class="b">Nhà mình đã đi lại ${money(p.paid)}</div>${p.back.map((t) => line(t, backOf(t).why || 'Đi lại', `<br>${link('Bỏ khỏi đây', 'unback', t.id)}`)).join('') || none('Chưa đi lại lần nào.')}`; },
-    foot: () => btn('Ghi đi lại', 'giveback', F.p.key),
+  giftside: {
+    title: () => SIDES.find((x) => x[0] === F.side)[2],
+    body: () => { const l = people().filter((p) => p.side === F.side); const sum = (k) => l.reduce((x, p) => x + p[k], 0);
+      const [, i, , c] = SIDES.find((x) => x[0] === F.side);
+      return `<div class="gsided" style="--c:${c}"><div class="gside"><span class="i">${i}</span><span class="t"><small>Đã cho con</small>${money(sum('gave'))}</span><span class="t"><small>Nhà mình đã đi lại</small>${money(sum('paid'))}</span></div>`
+        + l.map((p) => card(p.name || 'Chưa ghi tên', none(`Đã cho con ${money(p.gave)}`) + gotLines(p) + (p.name ? `<div class="small" style="font-weight:800;color:${p.paid ? 'var(--in)' : 'var(--warn)'}">${p.paid ? `Đã đi lại ${money(p.paid)}` : 'Chưa đi lại'}</div>` + p.back.map((t) => giftLine(t, backOf(t).why || 'Đi lại', `<br>${link('Bỏ khỏi đây', 'unback', t.id)}`)).join('') : ''), p.name ? link('Ghi đi lại', 'giveback', p.key) : '')).join('') + '</div>'; },
   },
   giveback: {
     title: () => `Đi lại ${F.p.name}`,
@@ -2381,7 +2394,7 @@ const FORMS = {
     save: () => {
       const kid = find('kids', F.kid); need(kid, 'Hãy chọn con'); need(F.amount, 'Chưa nhập số tiền'); need(F.gift, 'Hãy chọn dịp'); need(F.side || F.id, 'Hãy chọn bên nội, bên ngoại hay người khác'); need(F.date, 'Chưa chọn ngày');
       const t = { id: F.id || M.newId(), type: F.from ? 'goal_in' : 'income', amount: F.amount, date: F.date, walletId: F.walletId, memberId: F.memberId, note: F.note.trim(), goalId: fundId(kid.id), gift: F.gift + (F.side ? '.' + F.side : ''), ...(!F.from && { categoryId: M.KID_GIFT }) };
-      const change = (d) => M.putTx(withFund(d, kid), t); const next = change(S.data);
+      const change = (d) => moveBack(M.putTx(withFund(d, kid), t), F.old, t); const next = change(S.data);
       need([F.old?.goalId, t.goalId].every((id) => !id || M.goalSaved(next, id) >= 0), 'Tiền của con đã rút bớt nên không đủ nếu sửa như vậy. Hãy xóa lần rút trước.');
       update(change); toast(`Đã cộng vào tiết kiệm của ${kid.name}`);
     },
@@ -2581,9 +2594,10 @@ const ACT = {
     const x = v ? shotList(kidNow()).find((y) => (v.startsWith('id:') ? y.r?.id === v.slice(3) : y.key === v)) : undefined; const r = x?.r; const now = M.today();
     open('shot', { std: x?.key ?? '', old: r, name: x?.name ?? '', auto: x?.auto, st: r?.done ? (r.done === '-' ? '-' : '1') : x && x.due <= now ? '1' : '', done: realDate(r?.done) ? r.done : r?.done === 'x' ? '' : now, date: x?.due ?? now, note: r?.note ?? '', cost: shotCost(r), categoryId: shotTx(r)?.categoryId ?? shotCat(kidNow()), payFrom: shotTx(r)?.walletId ?? (r?.done && r.done !== '-' && r.cost ? '' : lastWallet()) });
   },
-  giver: (key) => { const p = people().find((x) => x.key === key); if (p) open('giver', { p }); },
+  regift: (id) => { close(); ACT.tx(id); },
+  giftside: (k) => open('giftside', { side: k }),
   giveback: (key) => { const p = people().find((x) => x.key === key); const l = S.data.categories.filter((c) => c.type === 'expense'); const c = l.find((x) => /hiếu|hỉ|biếu/i.test(x.name.normalize('NFC'))) ?? l.find((x) => x.id === 'c-gift') ?? l[0]; open('giveback', { p, amount: 0, why: '', from: '', tx: '', categoryId: c?.id }); },
-  unback: (id) => { const key = F.p.key; if (!confirm('Bỏ khoản này khỏi phần đi lại? Khoản chi vẫn giữ trong sổ.')) return; close(); update((d) => ({ ...d, txs: d.txs.map((t) => { if (t.id !== id) return t; const { gift, ...rest } = t; return rest; }) })); ACT.giver(key); },
+  unback: (id) => { const { side } = F; if (!confirm('Bỏ khoản này khỏi phần đi lại? Khoản chi vẫn giữ trong sổ.')) return; close(); update((d) => ({ ...d, txs: d.txs.map((t) => { if (t.id !== id) return t; const { gift, ...rest } = t; return rest; }) })); ACT.giftside(side); },
   kidgift: (id) => {
     const kid = find('kids', id) ?? kidNow(); if (!kid) return toast('Hãy thêm con ở Kế hoạch > Con yêu trước');
     const tet = lunarOn('1/1', Number(M.today().slice(0, 4))); const n = M.daysBetween(tet, M.today());
