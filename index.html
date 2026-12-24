@@ -150,6 +150,7 @@ nav .plus{flex:none;width:58px;height:54px;min-height:54px;margin:0 8px;border-r
 .kidnum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.kidnum div{background:#ffffff26;border-radius:14px;padding:8px 4px;font-size:13.5px;font-weight:700}.kidnum b{display:block;font-size:24px;font-weight:900;line-height:1.15}
 .gside{width:100%;display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 14px;border-radius:18px;background:var(--c);color:#fff;text-align:left}.gside .i{width:44px;height:44px;border-radius:14px;background:#fff;display:grid;place-items:center;font-size:24px;flex:none}.gside .t{flex:1;min-width:0;font-weight:800}.gside .t small{display:block;font-size:14px;font-weight:600}.gside .v{font-weight:800;white-space:nowrap}
 .gsided{display:grid;gap:14px}.gsided .card{border-left:6px solid var(--c);background:color-mix(in srgb,var(--c) 7%,#fff)}.gsided .card h2{color:var(--c)}
+.steps{margin:0;padding:0;list-style:none;display:grid;gap:12px;counter-reset:s}.steps li{display:flex;gap:12px;align-items:flex-start;counter-increment:s}.steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--pri);color:#fff;font-weight:800;display:grid;place-items:center}.steps span{padding-top:2px}
 .kidtabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:var(--track)}.kidtabs button{min-height:44px;border-radius:12px;font-weight:800;font-size:15px;text-align:center}@media(max-width:480px){.kidtabs button{font-size:12.5px;padding:4px 0;line-height:1.3;word-spacing:100vw}}.times{display:grid;grid-template-columns:1fr 1fr;gap:10px}.kidtabs .on{background:#fff;box-shadow:var(--shade);color:var(--deep)}
 .week{display:flex;gap:6px}.week i{flex:1;max-width:44px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--track);font-style:normal;font-size:13px;font-weight:800;color:var(--muted)}.week .ok{background:#0b7a45;color:#fff}
 .grow{width:100%;max-width:460px;margin:auto;display:block}.grow text{font:800 12px Nunito,system-ui,sans-serif;fill:var(--ink)}.grow .d{font-size:10.5px;font-weight:600;fill:var(--muted)}
@@ -980,8 +981,14 @@ const LISTS = ['txs', 'wallets', 'members', 'categories', 'goals', 'debts', 'bil
 const NAMES = { txs: 'GiaoDich', wallets: 'Vi', members: 'ThanhVien', categories: 'DanhMuc', goals: 'MucTieu', debts: 'VayNo', bills: 'HoaDon', events: 'SuKien', kids: 'ConYeu', settings: 'CaiDat', logs: 'NhatKy', budgets: 'NganSach' };
 const empty = () => ({ version: 1, budgets: {}, ...Object.fromEntries(LISTS.map((k) => [k, []])) });
 
+/** Quyền của người đang dùng, chỉ có khi nhà đã bật phân quyền. Google kiểm tra lại mọi thao tác, ở đây chỉ để giao diện gọn. */
+const RO = 'Bạn chỉ được xem sổ này';
+const readOnly = () => S.perm?.role === 'view';
+const hid = (k) => !!S.perm?.hide.includes(k);
+const boss = () => !S.perm || S.perm.role === 'owner';
 function decode(json) {
-  const raw = JSON.parse(json);
+  const { perm = null, ...raw } = JSON.parse(json);
+  S.perm = perm; if (perm) local().me = perm.id;
   S.canKid = Array.isArray(raw.kids);
   S.canLog = Array.isArray(raw.logs); // Code.gs bản cũ chưa có trang NhatKy thì không gửi, để khỏi lỗi
   if (!raw.wallets.length && !raw.members.length && !raw.categories.length && !raw.txs.length) return null;
@@ -1036,6 +1043,7 @@ async function pump() {
 function retry() { S.failed = ''; pump(); }
 window.addEventListener('online', () => { if (S.failed) retry(); });
 function update(fn, what) {
+  if (readOnly()) throw new Error(RO);
   const old = S.data;
   const next = { ...fn(old), logs: old.logs }; // nhật ký chỉ thêm ở đây, không lấy từ file sao lưu
   const text = S.canLog && old.members.length ? what ?? describe(old, next) : '';
@@ -1091,11 +1099,11 @@ function local() {
   const key = 'sothuchi-may' + (MULTI ? '.' + AUTH.id : '');
   if (LOCAL.key !== key) {
     let x = {}; try { x = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* máy chặn lưu */ }
-    LOCAL = { key, dev: x.dev || M.newId(), me: x.me || '', hide: !!x.hide, seen: x.seen && new Set(x.seen), told: null, fresh: new Set() };
+    LOCAL = { key, dev: x.dev || M.newId(), me: x.me || '', hide: !!x.hide, seen: x.seen && new Set(x.seen), replies: new Set(x.replies ?? []), told: null, fresh: new Set() };
   }
   return LOCAL;
 }
-function keepLocal() { const l = local(); try { localStorage.setItem(l.key, JSON.stringify({ dev: l.dev, me: l.me, hide: l.hide, seen: [...(l.seen ?? [])] })); } catch { /* máy chặn lưu */ } }
+function keepLocal() { const l = local(); try { localStorage.setItem(l.key, JSON.stringify({ dev: l.dev, me: l.me, hide: l.hide, seen: [...(l.seen ?? [])], replies: [...l.replies] })); } catch { /* máy chặn lưu */ } }
 const me = (d = S.data) => (d.members.length === 1 ? d.members[0].id : d.members.some((x) => x.id === local().me) ? local().me : '');
 const isMine = (x) => x.by === local().dev || (S.data.members.length > 1 && !!x.who && x.who === me());
 const whoName = (x) => (x.by === local().dev ? 'Bạn' : S.data.members.find((m) => m.id === x.who)?.name ?? 'Người trong nhà');
@@ -1130,7 +1138,8 @@ function newsPage() {
   const l = local(); const d = S.data; unread().forEach((x) => l.fresh.add(x.id)); l.seen = new Set(d.logs.map((x) => x.id)); keepLocal();
   const list = [...d.logs].reverse().slice(0, 100); const days = [...new Set(list.map((x) => x.at.slice(0, 10)))];
   const who = d.members.length > 1 ? `<div class="wrap">${d.members.map((m) => `<button class="chip ${m.id === me() ? 'on' : ''}" aria-pressed="${m.id === me()}" ${act('me', m.id)}>${esc(m.name)}</button>`).join('')}</div>${me() ? '' : none('Chọn tên của bạn để người nhà biết ai vừa ghi.')}` : none('Sổ mới có một thành viên. Hãy thêm tên từng người để biết ai vừa ghi.') + btn('Thêm thành viên', 'item', 'members:', 'soft');
-  return card('Máy này của ai?', who) + (days.map((day) => card(realDate(day) ? dayName(day) : day, list.filter((x) => x.at.startsWith(day)).map((x) => `<div class="note ${l.fresh.has(x.id) ? 'new' : ''}"><div class="head"><b><span class="whoimg">${face(S.data.members.find((m) => m.id === x.who))}</span>${esc(whoName(x))}</b><span class="small">${esc(x.at.slice(11))}</span></div><div>${esc(x.text)}</div></div>`).join(''))).join('') || card('', emptyBox('Chưa có thông báo nào. Khi người nhà ghi, sửa hoặc xóa gì trong sổ, bạn sẽ thấy ở đây.')));
+  const answers = MULTI ? newReplies() : [];
+  return (answers.length ? card('', row({ icon: '💬', title: answers.length > 1 ? `${answers.length} góp ý đã được trả lời` : 'Góp ý đã được trả lời', sub: answers[0].reply.length > 80 ? answers[0].reply.slice(0, 80) + '…' : answers[0].reply, value: '›', a: act('more', 'ideas') })) : '') + (S.perm ? card('', none(`Bạn đang dùng tên ${nameOf(d.members, me())}.${S.perm.hide.length ? ' Bạn chỉ thấy thông báo của mình vì có mục đang ẩn.' : ''}`)) : card('Máy này của ai?', who)) + (days.map((day) => card(realDate(day) ? dayName(day) : day, list.filter((x) => x.at.startsWith(day)).map((x) => `<div class="note ${l.fresh.has(x.id) ? 'new' : ''}"><div class="head"><b><span class="whoimg">${face(S.data.members.find((m) => m.id === x.who))}</span>${esc(whoName(x))}</b><span class="small">${esc(x.at.slice(11))}</span></div><div>${esc(x.text)}</div></div>`).join(''))).join('') || card('', emptyBox('Chưa có thông báo nào. Khi người nhà ghi, sửa hoặc xóa gì trong sổ, bạn sẽ thấy ở đây.')));
 }
 
 // ---------- Tỷ giá USD ----------
@@ -1143,7 +1152,7 @@ async function loadRate(force) {
   S.rateAt = Date.now();
   try {
     S.rate = await call('getRate');
-    if (S.data.goals.some(M.isUsd) && S.data.settings.find((x) => x.id === 'usd')?.value !== S.rate) update((d) => setRate(d, S.rate));
+    if (!readOnly() && S.data.goals.some(M.isUsd) && S.data.settings.find((x) => x.id === 'usd')?.value !== S.rate) update((d) => setRate(d, S.rate));
     const x = F && $('modal').querySelector('[data-f="fx"]'); // form đang mở mà chưa có tỷ giá thì điền vào
     if (x && !F.fx) { F.fx = rateInfo(S.rate).rate; x.value = dong(F.fx); if ($('preview')) $('preview').textContent = usdPreview(); }
     return true;
@@ -1630,9 +1639,11 @@ const MORE = {
   wallets: ['👛', 'Ví và tài khoản', () => (S.data.wallets.some((w) => overdrawn(w)) ? '!Có ví đang âm, bấm để xem' : `${S.data.wallets.length} ví · ${money(M.walletsTotal(S.data))}`), () => { const d = S.data; return card(`${d.wallets.length} ví`, d.wallets.map((w) => row({ icon: w.bank ? '🏦' : '👛', title: w.name, sub: overdrawn(w) ? 'Bị trừ tiền gửi tiết kiệm, bấm để sửa' : [w.bank, w.account].filter(Boolean).join(' · '), subColor: overdrawn(w) ? 'var(--out)' : '', value: money(M.walletBalance(d, w.id)), a: act('item', 'wallets:' + w.id) })).join(''), link('Thêm', 'item', 'wallets:')); }],
   categories: ['🏷️', 'Danh mục', () => { const n = (t) => S.data.categories.filter((c) => c.type === t).length; return `${n('expense')} mục chi, ${n('income')} mục thu`; }, () => { const d = S.data; return card('Bấm vào để sửa', ['expense', 'income'].map((t) => `<div class="b small">${t === 'expense' ? 'Chi' : 'Thu'}</div><div class="grid">${d.categories.filter((c) => c.type === t).map((c) => catCell(c, act('item', 'categories:' + c.id))).join('')}</div>`).join(''), link('Thêm', 'item', 'categories:')); }],
   theme: ['🎨', 'Màu giao diện', () => (THEMES.find((x) => x[0] === theme()) ?? THEMES[0])[1], () => themeCard()],
-  ideas: ['💬', 'Góp ý, ý kiến', () => 'Đóng góp để app tốt hơn', () => ideaCard()],
+  ideas: ['💬', 'Góp ý, ý kiến', () => (MULTI && newReplies().length ? 'Có câu trả lời mới' : 'Đóng góp để app tốt hơn'), () => ideaCard()],
+  perm: ['🔐', 'Phân quyền', () => (S.perm ? roleText(S.perm) : 'Ai được xem, ai được ghi'), () => permCard()],
+  screen: ['📲', 'Đưa ra màn hình', () => (standalone() ? 'Đã đưa ra màn hình' : 'Mở nhanh như app tải về'), () => guideCard()],
   account: ['🔑', 'Tài khoản', () => 'Mã mời, đổi mật khẩu, đăng xuất', () => accountCard()],
-  data: ['💾', 'Dữ liệu', () => 'Tải lại, sao lưu, nhập file', () => card('', `<div class="small">${MULTI ? 'Sổ nằm trong Google của người quản lý app. Thỉnh thoảng hãy xuất file sao lưu để giữ một bản.' : 'Dữ liệu nằm trong Google Sheet của bạn.'} Có thể nhập file sao lưu xuất từ app Quản lý tài chính trên điện thoại.</div>${btn('Tải lại dữ liệu mới nhất', 'refresh', undefined, 'soft')}${btn('Xuất file sao lưu', 'export', undefined, 'soft')}${btn('Nhập từ file sao lưu', 'import', undefined, 'soft')}`)],
+  data: ['💾', 'Dữ liệu', () => 'Tải lại, sao lưu, nhập file', () => card('', `<div class="small">${MULTI ? 'Sổ nằm trong Google của người quản lý app. Thỉnh thoảng hãy xuất file sao lưu để giữ một bản.' : 'Dữ liệu nằm trong Google Sheet của bạn.'} Có thể nhập file sao lưu xuất từ app Quản lý tài chính trên điện thoại.</div>${btn('Tải lại dữ liệu mới nhất', 'refresh', undefined, 'soft')}${btn('Xuất file sao lưu', 'export', undefined, 'soft')}${boss() ? btn('Nhập từ file sao lưu', 'import', undefined, 'soft') : ''}`)],
 };
 
 const PAGES = {
@@ -1676,7 +1687,7 @@ const PAGES = {
   txs: ['Giao dịch', '', () => `${((t) => inOut(t.income, t.expense, S.month))(M.monthTotals(S.data, S.month))}<section class="card"><input id="q" aria-label="Tìm theo ghi chú hoặc danh mục" placeholder="Tìm ghi chú, danh mục" value="${esc(S.q)}">
       ${S.data.members.length > 1 ? `<div class="wrap">${[{ id: 'all', name: 'Cả nhà' }, ...S.data.members].map((x) => `<button class="chip ${x.id === S.member ? 'on' : ''}" ${act('member', x.id)}>${esc(x.name)}</button>`).join('')}</div>` : ''}</section>${sharedCard()}
       <div id="list" style="display:grid;gap:12px;grid-template-columns:minmax(0,1fr)">${txList()}</div>`, () => monthBar()],
-  plan: ['Kế hoạch', '', () => PLAN[S.section](), () => `<div class="two segs">${[['budget', '📊', 'Ngân sách'], ['goal', '🎯', 'Tiết kiệm'], ['debt', '🤝', 'Vay nợ'], ['bill', '🧾', 'Hóa đơn'], ['event', '📅', 'Sự kiện'], ['invest', '📈', 'Đầu tư'], ['biz', '🏪', 'Kinh doanh'], ['kid', '👶', 'Con yêu'], ['tet', '🧧', 'Lễ tết']].map(([id, i, n]) => `<button class="seg ${S.section === id ? 'on' : ''}" ${act('section', id)}><span>${i}</span>${n}</button>`).join('')}</div>`],
+  plan: ['Kế hoạch', '', () => PLAN[hid(S.section) ? 'budget' : S.section](), () => `<div class="two segs">${[['budget', '📊', 'Ngân sách'], ['goal', '🎯', 'Tiết kiệm'], ['debt', '🤝', 'Vay nợ'], ['bill', '🧾', 'Hóa đơn'], ['event', '📅', 'Sự kiện'], ['invest', '📈', 'Đầu tư'], ['biz', '🏪', 'Kinh doanh'], ['kid', '👶', 'Con yêu'], ['tet', '🧧', 'Lễ tết']].filter(([id]) => !hid(id)).map(([id, i, n]) => `<button class="seg ${(hid(S.section) ? 'budget' : S.section) === id ? 'on' : ''}" ${act('section', id)}><span>${i}</span>${n}</button>`).join('')}</div>`],
   report: ['Báo cáo', '', () => {
     const d = dailyBook(); const y = S.year; const period = y ? S.month.slice(0, 4) : S.month; const t = M.monthTotals(d, period); const all = M.monthTotals(S.data, period);
     const share = (x) => (x < 0.01 ? 'dưới 1%' : `${Math.round(x * 100)}%`);
@@ -1704,7 +1715,7 @@ const PAGES = {
       <div class="small">Chuyển ví, gửi tiết kiệm và vay nợ không tính vào thu chi.</div>`;
   }, () => { const y = S.year; return `<div class="wrap" style="justify-content:center;margin-bottom:8px"><button class="chip ${y ? '' : 'on'}" aria-pressed="${!y}" ${act('year', '')}>Theo tháng</button><button class="chip ${y ? 'on' : ''}" aria-pressed="${y}" ${act('year', '1')}>Cả năm</button></div>${monthBar(y)}`; }],
   news: ['Thông báo', '', () => newsPage()],
-  more: ['Cài đặt', '', () => (MORE[S.sub] ? MORE[S.sub][3]() : card('', Object.entries(MORE).filter(([id]) => MULTI || !['account', 'ideas'].includes(id)).map(([id, [icon, title, sub]]) => { const t = sub(); return row({ icon, title, sub: t.replace(/^!/, ''), subColor: t[0] === '!' ? 'var(--out)' : '', value: '›', color: 'var(--muted)', a: act('more', id) }); }).join('')))],
+  more: ['Cài đặt', '', () => (MORE[S.sub] ? MORE[S.sub][3]() : card('', Object.entries(MORE).filter(([id]) => (MULTI || !['account', 'ideas', 'perm'].includes(id)) && (id !== 'screen' || (MULTI && typeof SERVER === 'string'))).map(([id, [icon, title, sub]]) => { const t = sub(); return row({ icon, title, sub: t.replace(/^!/, ''), subColor: t[0] === '!' ? 'var(--out)' : '', value: '›', color: 'var(--muted)', a: act('more', id) }); }).join('')))],
 };
 
 function txList() {
@@ -1861,7 +1872,7 @@ const PLAN = {
   },
 };
 
-const bell = () => { const n = S.canLog ? unread().length : 0; return `<button class="gear bell" aria-label="Thông báo${n ? `, ${n} mới` : ''}" ${act('tab', 'news')}>${svg('bell')}${n ? `<em>${n > 99 ? '99+' : n}</em>` : ''}</button>`; };
+const bell = () => { const n = (S.canLog ? unread().length : 0) + (MULTI ? newReplies().length : 0); return `<button class="gear bell" aria-label="Thông báo${n ? `, ${n} mới` : ''}" ${act('tab', 'news')}>${svg('bell')}${n ? `<em>${n > 99 ? '99+' : n}</em>` : ''}</button>`; };
 const curButton = () => `<button class="gear cur" aria-label="Loại tiền: ${CURS[cur()][1]}" ${act('cur')}>${cur()}</button>`;
 // ---------- Kinh doanh: gom các danh mục thu chi được gắn ----------
 /**
@@ -2499,7 +2510,9 @@ const FORMS = {
 const LABEL = { wallets: 'ví', members: 'thành viên', categories: 'danh mục' };
 const put = (t, o) => update((d) => ({ ...d, [t]: d[t].some((x) => x.id === o.id) ? d[t].map((x) => (x.id === o.id ? o : x)) : [...d[t], o] }));
 
+const READS = ['view', 'giftside', 'cur', 'idea', 'invitetext', 'password', 'pinchange']; // form người chỉ xem vẫn mở được
 function open(kind, values = {}) {
+  if (readOnly() && !READS.includes(kind) && !(kind === 'tx' && values.id)) throw new Error(RO);
   const last = S.data.txs[S.data.txs.length - 1];
   F = { kind, date: M.today(), walletId: last?.walletId ?? S.data.wallets[0].id, memberId: (S.data.members.length > 1 && me()) || last?.memberId || S.data.members[0].id, note: '', ...values };
   $('toast').innerHTML = '';
@@ -2508,7 +2521,7 @@ function open(kind, values = {}) {
 function close() { F = null; $('modal').innerHTML = ''; }
 function drawForm(top) {
   const f = FORMS[F.kind]; const y = top ? 0 : $('modal').querySelector('.in')?.scrollTop ?? 0;
-  $('modal').innerHTML = `<div class="back"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(f.title())}"><div class="head"><h2>${esc(f.title())}</h2>${link('Đóng', 'close')}</div><div class="in">${f.body()}</div>${f.foot ? `<div class="foot pad">${f.foot()}</div>` : f.save ? `<div class="foot">${btn('Lưu', 'save')}</div>` : ''}</div></div>`;
+  $('modal').innerHTML = `<div class="back"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(f.title())}"><div class="head"><h2>${esc(f.title())}</h2>${link('Đóng', 'close')}</div><div class="in">${f.body()}</div>${readOnly() && F.kind === 'tx' ? `<div class="foot pad">${none(RO)}</div>` : f.foot ? `<div class="foot pad">${f.foot()}</div>` : f.save ? `<div class="foot">${btn('Lưu', 'save')}</div>` : ''}</div></div>`;
   $('modal').className = top ? '' : 'same'; // chỉ trượt lên lúc mới mở
   $('modal').querySelector('.in').scrollTop = y;
 }
@@ -2621,7 +2634,7 @@ const ACT = {
   hide: () => { local().hide = !local().hide; keepLocal(); render(); },
   me: (v) => { local().me = v; keepLocal(); render(); toast('Đã nhớ máy này của ' + nameOf(S.data.members, v)); },
   tab: (v) => { if (v === 'news' && S.data) { local().fresh.clear(); $('toast').innerHTML = ''; } S.tab = v; S.sub = ''; render(); scrollTo(0, 0); },
-  more: (v) => { S.tab = 'more'; S.sub = v; render(); scrollTo(0, 0); if (v === 'family') here(); if (v === 'ideas') loadIdeas(); },
+  more: (v) => { S.tab = 'more'; S.sub = v; render(); scrollTo(0, 0); if (v === 'family') here(); if (v === 'ideas') loadIdeas(); if (v === 'perm') loadPerms(); },
   section: (v) => { S.tab = 'plan'; S.section = v; render(); scrollTo(0, 0); if (v === 'invest') loadRate(); },
   month: (v) => { S.month = M.shiftMonth(S.month, Number(v)); render(); },
   year: (v) => { S.year = !!v; render(); },
@@ -2685,6 +2698,8 @@ const ACT = {
   tetplan: () => { const y = S.tetY ?? tetNow(); open('tetplan', { y, amount: Number(S.data.settings.find((x) => x.id === 'tet.' + y)?.value) || 0 }); },
   addbiz: (v) => { const [type, tag] = v.split(':'); const c = S.data.categories.find((x) => x.type === type && tagOf(x) === tag); if (c) open('tx', { type, amount: 0, categoryId: c.id }); else { ACT.bizcat(v); toast(`Hãy tạo một danh mục ${TAGS[tag].toLowerCase()} trước`); } },
   item: (v) => {
+    if (!boss() && v.startsWith('members:') && v !== 'members:' + me()) return toast('Chỉ người quản lý sổ mới sửa được thành viên khác');
+    if (S.perm?.hide.length && v.startsWith('wallets:')) return toast('Chỉ người xem được hết sổ mới sửa được ví');
     const [table, id] = v.split(':'); const o = id ? find(table, id) : undefined;
     const bal = table === 'wallets' && o ? M.walletBalance(S.data, id) : 0; const over = table === 'wallets' && o ? overdrawn(o) : null;
     open('item', { table, id, over, name: o?.name ?? '', birthday: o?.birthday ?? '', avatar: o?.avatar ?? '', bank: o?.bank ?? '', account: o?.account ?? '', initial: Math.abs(over ? over.real : bal), neg: !over && bal < 0 ? '1' : '', sides: table !== 'categories' ? [] : !o ? ['expense'] : [o, otherSide(o)].filter(Boolean).map((c) => c.type), biz: tagOf(o), link: (o && invOf(o)?.id) ?? '', icon: emo(o?.icon ?? 'pricetag') });
@@ -2713,7 +2728,7 @@ const ACT = {
 document.addEventListener('click', (e) => {
   if (e.target.classList.contains('back')) return close();
   const b = e.target.closest('[data-a]');
-  if (b) ACT[b.dataset.a](b.dataset.v);
+  if (b) try { ACT[b.dataset.a](b.dataset.v); } catch (x) { if (x.message !== RO) throw x; toast(RO); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && F) close();
@@ -2784,16 +2799,17 @@ function keepLogin(a) {
 const serverText = (e) => errText(e).replace(/^(Error|Lỗi):\s*/, '');
 async function apiCall(fn, args) {
   const used = AUTH.token;
-  if (used) try { return await rpc('api', used, fn, args); } catch (e) { if (!errText(e).includes('DANG_NHAP_LAI')) throw e; }
+  if (used) try { return await rpc('api', used, fn, args); } catch (e) { if (used === AUTH.token && errText(e).includes('CAN_MA_PIN')) { showWho(); throw new Error('Hãy nhập mã PIN.'); } if (!errText(e).includes('DANG_NHAP_LAI')) throw e; }
   if (used === AUTH.token) { keepLogin({ token: '' }); showLogin(); }
   throw new Error('Phiên đăng nhập đã hết, hãy đăng nhập lại.');
 }
 
 function showLogin() {
-  if (AUTH.out) return; // đang gõ dở thì không vẽ lại
-  AUTH.out = true; close(); drawLogin();
+  if (AUTH.out && !AUTH.who) return; // đang gõ dở thì không vẽ lại
+  AUTH.who = null; AUTH.out = true; AUTH.guide = needGuide(); close(); drawLogin();
 }
 function drawLogin(name = AUTH.name, error = '') {
+  if (AUTH.guide) return drawGuide();
   const up = AUTH.signup;
   $('nav').hidden = true;
   $('app').innerHTML = `<div class="center" style="min-height:0;padding:28px 0 4px"><div style="width:120px;margin:auto">${SMALL_HOUSE}</div><h1>Quản lý tài chính</h1></div>
@@ -2831,7 +2847,7 @@ document.addEventListener('submit', async (e) => {
 
 // ---------- Bạn là ai trong nhà: hỏi sau mỗi lần đăng nhập, vì cả nhà dùng chung một tài khoản ----------
 const ROLES = [['Bố', '👨'], ['Mẹ', '👩'], ['Con trai', '👦'], ['Con gái', '👧'], ['Ông', '👴'], ['Bà', '👵'], ['Khác', '']];
-const needRole = () => S.data.members.length > 0 && (!!S.ask || !S.data.members.some((x) => x.id === local().me));
+const needRole = () => !S.perm && S.data.members.length > 0 && (!!S.ask || !S.data.members.some((x) => x.id === local().me));
 /** "Tôi" là thành viên có sẵn của sổ mới. Chưa ai dùng thì người đầu tiên chọn vai trò sẽ nhận luôn thành viên này. */
 const spare = () => { const l = S.data.members; return l.length === 1 && l[0].name === 'Tôi' && !M.memberInUse(S.data, l[0].id) ? l[0] : undefined; };
 function drawRole(error = '') {
@@ -2862,6 +2878,122 @@ document.addEventListener('submit', (e) => {
   enter();
 });
 
+// ---------- Mã PIN: khi nhà đã bật phân quyền thì chọn tên và nhập mã, thay cho "Bạn là ai" ----------
+/** Bỏ sổ đang giữ trên máy, để người dùng sau không thấy phần của người trước. */
+function forget() { tasks.length = 0; keepTasks(); S.failed = ''; S.data = null; S.perm = null; AUTH.perms = null; close(); version += 1; try { localStorage.removeItem(bookKey(AUTH.id)); } catch { /* máy chặn lưu */ } }
+async function showWho() {
+  if (AUTH.out) return;
+  AUTH.out = true; const w = AUTH.who = { list: null, pick: '', error: '' }; close(); drawWho(); try { localStorage.removeItem(bookKey(AUTH.id)); } catch { /* máy chặn lưu */ }
+  const token = AUTH.token;
+  try {
+    const r = JSON.parse(await rpc('api', token, 'who', [])); if (AUTH.who !== w) return;
+    if (!r.on) { AUTH.out = false; AUTH.who = null; if (S.data) render(); return refresh(); }
+    w.list = r.members;
+  } catch (e) { if (AUTH.who !== w) return; if (errText(e).includes('DANG_NHAP_LAI')) { keepLogin({ token: '' }); return showLogin(); } w.error = serverText(e); }
+  drawWho();
+}
+const fPin = (id, label) => `<label>${label}<input id="${id}" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="big"></label>`;
+function drawWho(error = '') {
+  const w = AUTH.who; const m = w.list?.find((x) => x.id === w.pick);
+  $('nav').hidden = true; $('unsaved').innerHTML = '';
+  $('app').innerHTML = `<div class="center" style="min-height:0;padding:28px 0 4px"><div style="width:96px;margin:auto">${SMALL_HOUSE}</div><h1>${m ? esc(m.name) : 'Bạn là ai trong nhà?'}</h1><div>${esc(AUTH.name)}</div></div><div class="body">`
+    + (w.error ? card('', none(w.error) + btn('Thử lại', 'reload')) : !w.list ? card('', none('Đang tải danh sách thành viên…'))
+      : !m ? card('Chọn tên của bạn', `<div class="roles">${w.list.map((x) => `<button type="button" ${act('whopick', x.id)}><span>${face(x)}</span>${esc(x.name)}</button>`).join('')}</div>`)
+        : `<form id="pinform" class="card"><h2>${m.pin ? 'Nhập mã PIN' : 'Đặt mã PIN của bạn'}</h2>${m.pin ? fPin('pin1', 'Mã PIN 4 số') : none('Tự nghĩ ra 4 số để người khác không vào được bằng tên của bạn. Đừng dùng mã PIN thẻ ngân hàng.') + fPin('pin1', 'Mã PIN mới, 4 số') + fPin('pin2', 'Nhập lại mã PIN')}<div id="pinerr" role="alert" class="b" style="color:var(--out)">${esc(error)}</div><button class="btn" id="pingo">Vào sổ</button>${m.pin ? none('Quên mã thì nhờ người quản lý sổ đặt lại trong Cài đặt > Phân quyền.') : ''}${btn('Chọn tên khác', 'whopick', '', 'soft').replace('<button', '<button type="button"')}</form>`)
+    + `<div class="wrap" style="justify-content:center">${link('Đăng xuất', 'signout')}</div></div>`;
+}
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'pinform') return;
+  e.preventDefault(); if (AUTH.busy) return;
+  const w = AUTH.who; const m = w.list.find((x) => x.id === w.pick); const pin = $('pin1').value; const say = (t) => { if ($('pinerr')) $('pinerr').textContent = t; };
+  if (!/^\d{4}$/.test(pin)) return say('Mã PIN gồm đúng 4 chữ số.');
+  if (!m.pin && pin !== $('pin2').value) return say('Hai lần nhập chưa giống nhau.');
+  const same = local().me === m.id;
+  if (!same && tasks.length && !confirm(`Có ${tasks.length} thay đổi chưa lưu của người dùng trước. Vào tên khác thì các thay đổi này bị bỏ. Tiếp tục?`)) return;
+  AUTH.busy = true; say(''); $('pingo').disabled = true; $('pingo').textContent = 'Đang vào…';
+  try {
+    await rpc('api', AUTH.token, 'enter', [m.id, pin, !m.pin]);
+    if (!same) forget();
+    local().me = m.id; AUTH.out = false; AUTH.who = null; S.ask = false; S.role = null; S.tab = 'home'; S.sub = '';
+    if (same && S.data && tasks.length) { render(); retry(); } else { S.data = null; $('app').innerHTML = WAIT; await refresh(); resume(); }
+    scrollTo(0, 0);
+  } catch (err) {
+    if (errText(err).includes('DANG_NHAP_LAI')) { keepLogin({ token: '' }); showLogin(); } else if (/đã có mã PIN|đặt lại|máy khác/.test(errText(err))) { toast(serverText(err)); AUTH.out = false; AUTH.who = null; showWho(); } else say(serverText(err));
+  } finally { AUTH.busy = false; if ($('pingo')) { $('pingo').disabled = false; $('pingo').textContent = 'Vào sổ'; } }
+});
+
+// ---------- Trang phân quyền ----------
+const PERM_HIDE = [['goal', '🎯 Tiết kiệm'], ['invest', '📈 Đầu tư'], ['debt', '🤝 Vay nợ'], ['kid', '👶 Con yêu']];
+const roleText = (p) => (p.role === 'owner' ? 'Quản lý sổ, xem và ghi tất cả' : (p.role === 'view' ? 'Chỉ xem' : 'Xem và ghi') + (p.hide.length ? `, ẩn ${PERM_HIDE.filter(([k]) => p.hide.includes(k)).map(([, n]) => n.replace(/^\S+ /, '')).join(', ')}` : ''));
+const permText = (e) => (errText(e).includes('Không có chức năng') ? 'Phần chạy trên Google chưa cập nhật. Người quản lý app cần dán Code mới rồi triển khai lại.' : serverText(e));
+async function loadPerms() {
+  if (S.perm?.role !== 'owner') return;
+  const token = AUTH.token; let l;
+  try { l = JSON.parse(await call('perms')); } catch (e) { l = permText(e); }
+  if (AUTH.token !== token || !S.data || AUTH.out) return;
+  AUTH.perms = l; if (S.tab === 'more' && S.sub === 'perm') render();
+}
+/** Gọi một việc về quyền hoặc mã PIN, xong thì đóng form. Trả về true nếu được. */
+async function permCall([fn, ...args], done) {
+  if (AUTH.busy) return false;
+  AUTH.busy = true; const mine = F; const token = AUTH.token; if (F) drawForm();
+  try {
+    const r = await call(fn, ...args); if (AUTH.token !== token) return false;
+    if (fn === 'setPerm' || fn === 'resetPin') AUTH.perms = JSON.parse(r);
+    if (F && F === mine) close(); render(); toast(done); return true;
+  } catch (e) { toast(permText(e)); return false; } finally { AUTH.busy = false; if (F && F === mine) drawForm(); }
+}
+function permCard() {
+  const p = S.perm; const mine = btn('Đổi mã PIN của tôi', 'pinchange', undefined, 'soft');
+  if (!p) return card('Chưa bật', none('Hiện ai trong nhà cũng xem và ghi được tất cả.') + none('Bật lên thì bạn thành người quản lý sổ, chọn được ai chỉ xem, ai được ghi, ẩn bớt mục nào. Mỗi người tự đặt mã PIN 4 số để vào bằng tên của mình.') + btn('Bật phân quyền', 'permon'));
+  if (p.role !== 'owner') return card('Quyền của bạn', `<div class="b">${esc(roleText(p))}</div>` + none('Muốn đổi quyền, hãy nói với người quản lý sổ.') + mine);
+  const l = AUTH.perms;
+  return card('Bấm vào tên để đổi quyền', typeof l === 'string' ? none(l) : !l ? none('Đang tải…') : S.data.members.map((m) => { const x = l.find((k) => k.id === m.id); return x ? row({ icon: face(m), title: m.name, sub: roleText(x) + (x.pin ? '' : ' · chưa đặt mã PIN'), value: x.role === 'owner' ? '' : '›', color: 'var(--muted)', a: act('perm', m.id) }) : ''; }).join(''))
+    + card('', none('Ai chưa đặt mã PIN thì hãy nhắc người đó vào sổ đặt sớm, vì ai chọn tên trước sẽ là người đặt mã.') + mine + btn('Tắt phân quyền', 'permoff', undefined, 'bad'));
+}
+const fPinF = (k, label) => `<label>${label}<input type="password" inputmode="numeric" maxlength="4" autocomplete="off" data-f="${k}" value="${esc(F[k])}"></label>`;
+FORMS.permon = {
+  title: () => 'Bật phân quyền',
+  body: () => none(`Bạn đang dùng tên ${nameOf(S.data.members, me())}. Người này sẽ là người quản lý sổ, luôn xem và ghi được tất cả.`) + fPinF('next', 'Mã PIN của bạn, 4 số tự nghĩ ra') + fPinF('again', 'Nhập lại mã PIN') + none('Đừng dùng mã PIN thẻ ngân hàng. Bật xong, các máy khác trong nhà sẽ phải chọn tên và đặt mã PIN.'),
+  foot: () => btn(AUTH.busy ? 'Đang bật…' : 'Bật phân quyền', 'dopermon'),
+};
+FORMS.pinchange = {
+  title: () => 'Đổi mã PIN',
+  body: () => fPinF('old', 'Mã PIN đang dùng') + fPinF('next', 'Mã PIN mới, 4 số') + fPinF('again', 'Nhập lại mã PIN mới'),
+  foot: () => btn(AUTH.busy ? 'Đang đổi…' : 'Đổi mã PIN', 'dopinchange'),
+};
+FORMS.perm = {
+  title: () => `Quyền của ${nameOf(S.data.members, F.p.id)}`,
+  body: () => fChips('role', 'Được làm gì', [['edit', 'Xem và ghi'], ['view', 'Chỉ xem']]) + `<div style="display:grid;gap:6px"><div class="b small">Ẩn mục nào</div><div class="wrap">${PERM_HIDE.map(([k, n]) => `<button class="chip ${F.hide.includes(k) ? 'on' : ''}" aria-pressed="${F.hide.includes(k)}" ${act('permhide', k)}>${n}</button>`).join('')}</div></div>`
+    + none(F.hide.length ? 'Người này không thấy các mục đã chọn và các khoản tiền liên quan. Số dư trong ví vẫn hiện đúng. Người bị ẩn mục thì không sửa được ví.' : 'Không ẩn mục nào.') + (F.p.pin ? btn('Đặt lại mã PIN', 'pinreset', undefined, 'soft') : none('Người này chưa đặt mã PIN.')),
+  foot: () => btn(AUTH.busy ? 'Đang lưu…' : 'Lưu quyền', 'doperm'),
+};
+
+// ---------- Hướng dẫn đưa app ra màn hình chính (chỉ bản đặt ở GitHub Pages) ----------
+const UA = navigator.userAgent;
+const phone = () => AUTH.phone || (/iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : 'android');
+const onPhone = () => /iPhone|iPad|iPod|Android/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const inChat = () => /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\//i.test(UA); // trình duyệt nằm trong app nhắn tin không thêm được ra màn hình
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); AUTH.install = e; if (AUTH.out && AUTH.guide) drawGuide(); });
+function needGuide() {
+  if (typeof SERVER !== 'string' || !onPhone() || standalone()) return false;
+  try { return !localStorage.getItem('sothuchi-huongdan'); } catch { return true; }
+}
+function guideSteps() {
+  const ios = phone() === 'ios'; const app = ios ? 'Safari' : 'Chrome';
+  const l = [...(inChat() ? [`Bạn đang mở trong app nhắn tin. Bấm nút <b>⋯</b> hoặc <b>⋮</b> ở góc rồi chọn mở bằng <b>${app}</b>.`] : [`Mở trang này bằng <b>${app}</b>.`]),
+    ...(ios ? ['Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên chỉ lên). Không thấy thì bấm <b>⋯</b> trước.', 'Kéo xuống, chọn <b>Thêm vào MH chính</b>.', 'Bấm <b>Thêm</b> ở góc trên.']
+      : ['Bấm nút <b>⋮</b> ở góc trên bên phải.', 'Chọn <b>Thêm vào màn hình chính</b> hoặc <b>Cài đặt ứng dụng</b>.', 'Bấm <b>Thêm</b> hoặc <b>Cài đặt</b>.']),
+    'Ra màn hình chính, bấm biểu tượng <b>Tài chính</b> rồi đăng nhập ở đó.'];
+  return `<div class="wrap">${[['ios', 'iPhone, iPad'], ['android', 'Android']].map(([k, n]) => `<button type="button" class="chip ${phone() === k ? 'on' : ''}" aria-pressed="${phone() === k}" ${act('guidephone', k)}>${n}</button>`).join('')}</div>${!ios && AUTH.install ? btn('Thêm ngay', 'install') : ''}<ol class="steps">${l.map((x) => `<li><span>${x}</span></li>`).join('')}</ol>`;
+}
+const guideCard = () => card(standalone() ? 'Máy này đã có app ở màn hình chính' : 'Cách làm', guideSteps() + none(`Gửi link này cho người nhà để làm theo: ${location.href.split(/[?#]/)[0]}`));
+function drawGuide() {
+  $('nav').hidden = true;
+  $('app').innerHTML = `<div class="center" style="min-height:0;padding:28px 0 4px"><div style="width:96px;margin:auto">${SMALL_HOUSE}</div><h1>Đưa app ra màn hình chính</h1><div>Làm một lần, sau này bấm biểu tượng là mở, không phải tìm lại link.</div></div><div class="body">${card('', guideSteps())}${btn('Để sau, đăng nhập luôn', 'guideskip', undefined, 'soft')}</div>`;
+}
+
 /** Mã mời riêng của nhà này, tải khi mở Cài đặt lần đầu. */
 async function loadInvite() {
   const token = AUTH.token; const inv = AUTH.inv = { wait: true };
@@ -2879,6 +3011,21 @@ function inviteRows() {
 // ---------- Góp ý gửi người quản lý app ----------
 const IDEAS = [['Muốn thêm', '💡'], ['Báo lỗi', '🐞'], ['Khó dùng', '🤔'], ['Khác', '💬']];
 const oldCode = (e) => (errText(e).includes('Không có chức năng') ? 'Mục góp ý chưa mở. Người quản lý cần cập nhật app.' : serverText(e));
+/** Câu trả lời máy này chưa xem. Sửa lại câu trả lời thì tính là mới. */
+const replyKey = (x) => [x.day, x.text.slice(0, 20), x.reply].join('|');
+const reading = () => S.tab === 'more' && S.sub === 'ideas';
+const newReplies = () => (Array.isArray(AUTH.ideas) && !reading() ? AUTH.ideas.filter((x) => x.reply && !local().replies.has(replyKey(x))) : []);
+/** Đang mở app thì mười phút hỏi một lần xem góp ý đã được trả lời chưa. */
+const ASKED = { token: '', at: 0 };
+async function checkReplies() {
+  if (document.hidden || !AUTH.token || AUTH.out || !S.data || S.ask || reading() || (ASKED.token === AUTH.token && Date.now() - ASKED.at < 600e3)) return;
+  const token = AUTH.token; Object.assign(ASKED, { token, at: Date.now() }); let l;
+  try { l = JSON.parse(await call('ideas')); } catch { return; } // mất mạng hoặc Code.gs bản cũ thì lần sau hỏi lại
+  if (AUTH.token !== token || AUTH.out || !S.data) return;
+  const had = new Set(newReplies().map(replyKey)); AUTH.ideas = l;
+  if (newReplies().some((x) => !had.has(replyKey(x)))) { if (!F) render(); toast('Góp ý đã được trả lời, bấm nút chuông để xem'); }
+}
+setInterval(checkReplies, 5e3);
 async function loadIdeas() {
   const token = AUTH.token; let l;
   try { l = JSON.parse(await call('ideas')); } catch (e) { l = AUTH.ideas ?? oldCode(e); }
@@ -2886,9 +3033,10 @@ async function loadIdeas() {
   AUTH.ideas = l; if (S.tab === 'more' && S.sub === 'ideas' && S.data && !AUTH.out) render();
 }
 function ideaCard() {
-  const l = AUTH.ideas;
+  const l = AUTH.ideas; const mine = local();
+  if (Array.isArray(l)) { const all = l.filter((x) => x.reply).map(replyKey); all.forEach((k) => { if (!mine.replies.has(k)) mine.fresh.add(k); }); mine.replies = new Set(all); keepLocal(); }
   const list = !l ? none('Đang tải góp ý…') : typeof l === 'string' ? none(l) : !l.length ? none('Nhà bạn chưa gửi góp ý nào.')
-    : l.map((x) => `<div class="idea"><div class="small b">${IDEAS.find((k) => k[0] === x.kind)?.[1] ?? '💬'} ${esc([x.kind, x.who, x.day].filter(Boolean).join(' · '))}</div><p>${esc(x.text)}</p>${x.reply ? `<p class="reply"><b>Trả lời:</b> ${esc(x.reply)}</p>` : ''}</div>`).join('');
+    : l.map((x) => `<div class="idea"><div class="small b">${IDEAS.find((k) => k[0] === x.kind)?.[1] ?? '💬'} ${esc([x.kind, x.who, x.day].filter(Boolean).join(' · '))}</div><p>${esc(x.text)}</p>${x.reply ? `<p class="reply"><b>${mine.fresh.has(replyKey(x)) ? 'Trả lời mới:' : 'Trả lời:'}</b> ${esc(x.reply)}</p>` : ''}</div>`).join('');
   return card('', none('Bạn muốn thêm gì, thấy lỗi hay chỗ nào khó dùng thì viết ở đây. Người quản lý app sẽ đọc và trả lời.') + btn('Viết góp ý', 'idea')) + card('Góp ý của nhà mình', list);
 }
 FORMS.idea = {
@@ -2896,7 +3044,7 @@ FORMS.idea = {
   body: () => fChips('type', 'Góp ý về', IDEAS.map(([n, i]) => [n, `${i} ${n}`])) + `<label>Nội dung<textarea data-f="text" rows="6" maxlength="1000" placeholder="Ví dụ: thêm nhắc đóng tiền học">${esc(F.text)}</textarea></label>` + none('Người quản lý thấy tên gia đình, tên bạn và nội dung này. Đừng ghi mật khẩu hay số tài khoản.'),
   foot: () => btn(AUTH.busy ? 'Đang gửi…' : 'Gửi góp ý', 'sendidea'),
 };
-const accountCard = () => card('', row({ icon: '🔑', title: AUTH.name, sub: 'Tên đăng nhập của cả nhà' }) + inviteRows() + btn('Đổi người dùng máy này', 'askrole', undefined, 'soft') + btn('Đổi mật khẩu', 'password', undefined, 'soft') + btn('Đăng xuất', 'signout', undefined, 'soft'));
+const accountCard = () => card('', row({ icon: '🔑', title: AUTH.name, sub: 'Tên đăng nhập của cả nhà' }) + inviteRows() + btn('Đổi người dùng máy này', 'askrole', undefined, 'soft') + (boss() ? btn('Đổi mật khẩu', 'password', undefined, 'soft') : '') + btn('Đăng xuất', 'signout', undefined, 'soft'));
 const fPass = (k, label, auto) => `<label>${label}<input type="password" data-f="${k}" autocomplete="${auto}" maxlength="100"></label>`;
 FORMS.invitetext = { title: () => 'Lời mời', body: () => none('Nhấn giữ để chọn và chép đoạn này.') + `<textarea rows="6" readonly>${esc(inviteText())}</textarea>` };
 FORMS.password = {
@@ -2905,7 +3053,11 @@ FORMS.password = {
   foot: () => btn('Đổi mật khẩu', 'dopassword'),
 };
 Object.assign(ACT, {
-  askrole: () => { S.ask = true; S.role = null; render(); scrollTo(0, 0); },
+  askrole: () => {
+    if (S.perm) {
+      if (S.pending) return toast('Đang lưu, hãy đợi một chút');
+      call('leave').then(() => { forget(); showWho(); }).catch((e) => toast(serverText(e))); return;
+    } S.ask = true; S.role = null; render(); scrollTo(0, 0); },
   /** Thành viên còn mang tên "Tôi" thì hỏi vai trò để đổi tên, giữ nguyên các khoản đã ghi. */
   iam: (id) => { if (find('members', id).name === 'Tôi') { S.role = { pick: '', name: '', old: id }; drawRole(); return scrollTo(0, 0); } local().me = id; enter(); },
   role: (n) => {
@@ -2919,6 +3071,22 @@ Object.assign(ACT, {
     let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; } x.remove();
     if (ok) toast('Đã chép lời mời, hãy dán vào tin nhắn'); else open('invitetext'); // máy không cho chép thì hiện chữ để tự chọn
   },
+  whopick: (id) => { AUTH.who.pick = id; drawWho(); $('pin1')?.focus(); },
+  guideskip: () => { AUTH.guide = false; try { localStorage.setItem('sothuchi-huongdan', '1'); } catch { /* máy chặn lưu */ } drawLogin(); },
+  guidephone: (v) => { AUTH.phone = v; if (AUTH.out) drawGuide(); else render(); },
+  install: async () => { const e = AUTH.install; AUTH.install = null; if (!e) return; e.prompt(); const r = await e.userChoice; if (r.outcome === 'accepted') toast('Đã thêm. Hãy mở app từ màn hình chính'); },
+  permon: () => { if (S.pending) return toast('Đang lưu, hãy đợi một chút'); open('permon', { next: '', again: '' }); },
+  perm: (id) => { const p = Array.isArray(AUTH.perms) && AUTH.perms.find((x) => x.id === id); if (!p) return; if (p.role === 'owner') return toast('Người quản lý sổ luôn xem và ghi được tất cả'); open('perm', { p, role: p.role, hide: [...p.hide] }); },
+  permhide: (k) => { F.hide = F.hide.includes(k) ? F.hide.filter((x) => x !== k) : [...F.hide, k]; drawForm(); },
+  doperm: () => permCall(['setPerm', F.p.id, F.role, F.hide], 'Đã lưu quyền'),
+  pinreset: () => { if (confirm(`Đặt lại mã PIN của ${nameOf(S.data.members, F.p.id)}? Máy của người đó sẽ phải chọn lại tên và đặt mã mới.`)) permCall(['resetPin', F.p.id], 'Đã đặt lại, người đó sẽ tự đặt mã mới'); },
+  dopermon: async () => {
+    if (F.next !== F.again) return toast('Hai lần nhập mã PIN chưa giống nhau');
+    if (await permCall(['permsOn', me(), F.next], 'Đã bật phân quyền')) { await refresh(); loadPerms(); }
+  },
+  permoff: async () => { if (confirm('Tắt phân quyền? Mọi người trong nhà lại xem và ghi được tất cả, các mã PIN bị xóa.') && await permCall(['permsOff'], 'Đã tắt phân quyền')) refresh(); },
+  pinchange: () => open('pinchange', { old: '', next: '', again: '' }),
+  dopinchange: () => { if (F.next !== F.again) return toast('Hai lần nhập mã PIN chưa giống nhau'); permCall(['changePin', F.old, F.next], 'Đã đổi mã PIN'); },
   password: () => open('password', { old: '', next: '', again: '' }),
   idea: () => open('idea', { type: IDEAS[0][0], text: '' }),
   sendidea: async () => {
